@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "CourtSlot",
+    "slug": "courtslot-mobile",
+    "scheme": "courtslot",
+    "version": "1.0.0",
+    "icon": "./assets/icon.png",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F7F4ED"
+    },
+    "android": {
+      "package": "id.ac.itb.s18224009.courtslot",
+      "versionCode": 1
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
