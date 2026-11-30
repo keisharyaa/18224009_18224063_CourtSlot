@@ -15,7 +15,14 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="CourtSlot Core API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="CourtSlot Core API",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url="/api/docs",
+    openapi_url="/api/openapi.json",
+    redoc_url="/api/redoc",
+)
 app.include_router(public_router)
 app.include_router(internal_router)
 

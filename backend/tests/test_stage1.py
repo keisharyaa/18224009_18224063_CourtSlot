@@ -23,7 +23,8 @@ def test_health_and_openapi(tmp_path, monkeypatch):
     monkeypatch.setenv("COURTSLOT_DB_PATH", str(tmp_path / "court.sqlite3"))
     with TestClient(app) as client:
         assert client.get("/api/health").json() == {"status": "ok"}
-        assert client.get("/docs").status_code == 200
-        spec = client.get("/openapi.json").json()
+        assert client.get("/api/docs").status_code == 200
+        assert client.get("/api/redoc").status_code == 200
+        spec = client.get("/api/openapi.json").json()
         assert "/api/health" in spec["paths"]
         assert "/api/public/facilities" in spec["paths"]
