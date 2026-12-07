@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Header
 from fastapi.responses import JSONResponse
 
 from .db import connection
+from .payments import expire_unpaid
 
 router = APIRouter(prefix="/api/public", tags=["partner facilities"])
 _calls: dict[str, list[float]] = {}
@@ -126,6 +127,7 @@ def availability(facility_id: str, start: str | None = None, end: str | None = N
     if last.astimezone(timezone.utc) <= first.astimezone(timezone.utc) or last - first > timedelta(days=31):
         fail()
     with connection() as db:
+        expire_unpaid(db)
         row = db.execute("SELECT * FROM facilities WHERE id=?", (facility_id,)).fetchone()
         if row is None:
             raise PartnerError(404, "NOT_FOUND", "Fasilitas tidak ditemukan.")
@@ -133,7 +135,7 @@ def availability(facility_id: str, start: str | None = None, end: str | None = N
         booked = {(r["unit_id"], r["start_utc"]): r["reserved"] for r in db.execute(
             """SELECT i.unit_id,i.start_utc,sum(i.party_size) AS reserved FROM reservation_items i
                JOIN reservations r ON r.id=i.reservation_id JOIN bookable_units u ON u.id=i.unit_id
-               WHERE u.facility_id=? AND r.status='CONFIRMED' GROUP BY i.unit_id,i.start_utc""",
+               WHERE u.facility_id=? AND r.status IN ('CONFIRMED','PENDING_PAYMENT') GROUP BY i.unit_id,i.start_utc""",
             (facility_id,))}
         holidays = {(r["unit_id"], r["holiday_date"]) for r in db.execute(
             "SELECT unit_id,holiday_date FROM unit_booking_holidays WHERE unit_id IN (SELECT id FROM bookable_units WHERE facility_id=?)",

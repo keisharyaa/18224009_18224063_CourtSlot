@@ -4,12 +4,13 @@
 
 Implementasi lokal saat ini berisi:
 
-- Core menerima `EXCLUSIVE_SLOT` dan `CAPACITY_BASED`; semua reservasi aktif pada unit dan slot dihitung di dalam transaksi `BEGIN IMMEDIATE` sebelum insert/update.
-- Migrasi SQLite v3 mempertahankan fasilitas, unit, akun, dan reservasi. Constraint eksklusif lama tetap setara (kapasitas 1); durasi dan kapasitas kini dapat dikonfigurasi per unit.
+- Core menerima `EXCLUSIVE_SLOT` dan `CAPACITY_BASED`; reservasi `CONFIRMED` dan `PENDING_PAYMENT` dihitung sebagai hold di dalam transaksi `BEGIN IMMEDIATE` sebelum insert/update.
+- Migrasi SQLite v3–v5 mempertahankan fasilitas, unit, akun, dan reservasi; v4 menambah metadata katalog/policy serta indeks partial eksklusif, v5 menambah tabel pembayaran sandbox dan status reservasi yang diperlukan.
 - Seed menambahkan `Ruang baca bersama` sebagai unit demo kapasitas 8. Angka ini hanya data demo, bukan kebijakan permanen. Data seed lama tidak ditimpa.
-- `unit_booking_policies` menyimpan `max_advance_days` dan `max_active_per_week`; nilai `NULL` berarti tidak dibatasi. `unit_booking_holidays` menyimpan hari libur per unit. Tidak ada nilai H-14 atau kuota default yang dipaksakan.
+- `unit_booking_policies` menyimpan jendela, kuota mingguan, batas reschedule, pembatalan bebas sanksi, dan `payment_hold_minutes`; nilai `NULL` berarti tidak dibatasi. Seed menyediakan default yang dapat diubah per unit, termasuk H-14, kuota mingguan, dan hold pembayaran.
 - Reservasi dapat dijadwal ulang melalui Core secara atomik. Kegagalan validasi/kapasitas tujuan tidak mengubah reservasi asal.
-- Audit lokal mencatat booking, pembatalan, dan reschedule tanpa mengirim identitas reservasi melalui endpoint partner.
+- Audit lokal mencatat booking, pembatalan, reschedule, expiry hold, dan konfirmasi pembayaran sandbox tanpa mengirim identitas reservasi melalui endpoint partner.
+- Pembayaran sandbox menghitung biaya di Core, menahan slot sampai expiry, dan tidak memproses dana. UI wajib menyatakan “Mode simulasi, tidak ada uang yang diproses”.
 - Service Integrator adalah FastAPI terpisah di direktori `integrator/`. Ia hanya membaca tiga sumber dan tidak membuat/mengubah reservasi.
 - Tiga endpoint partner CourtSlot tetap pada path dan bentuk respons yang disepakati. Availability kini melaporkan agregat kapasitas aktual.
 
@@ -71,9 +72,9 @@ Mobile hanya menerima base URL Integrator dan data hasil agregasi. API key partn
 
 Gunakan `integrator/.env.example` sebagai daftar nama variabel. Gabungkan konfigurasi itu ke root `.env` lokal secara manual; jangan menimpa `.env` yang sudah ada. Jangan mencetak atau commit nilai rahasia.
 
-- Set `INTEGRATION_MODE=mock|real`. `mock` adalah default aman dan menggunakan fixture lokal tanpa koneksi keluar; `real` memerlukan base URL/key resmi. `COURTSLOT_PARTNER_BASE_URL` mengarah ke Core yang dapat dijangkau host Integrator.
+- `INTEGRATION_MODE=mock|real`. `mock` adalah default aman dan menggunakan fixture lokal tanpa koneksi keluar; `real` menggunakan URL default target kontrak (`https://courtslot.stei.fun`, `https://aeriva.stei.site`, `https://localloop.stei.fun`) atau override environment. `COURTSLOT_PARTNER_BASE_URL` mengarah ke Core yang dapat dijangkau host Integrator.
 - `COURTSLOT_PARTNER_API_KEY` adalah key terpisah milik Integrator; Core menerima key ini selain dua key AERIVA/LocalLoop yang harus berbeda dan dapat dicabut masing-masing.
-- `AERIVA_BASE_URL`, `AERIVA_API_KEY`, `LOCALLOOP_BASE_URL`, `LOCALLOOP_API_KEY` wajib diisi dari pemilik layanan/Registry. Nilai target pada dokumen rancangan bukan bukti URL aktif.
+- `AERIVA_API_KEY` dan `LOCALLOOP_API_KEY` wajib diisi dari pemilik layanan/Registry. URL default berasal dari kontrak yang ditemukan dan dapat di-override lewat `AERIVA_BASE_URL`/`LOCALLOOP_BASE_URL`; target kontrak bukan bukti layanan online. Kredensial real belum tersedia untuk uji.
 - `COURTSLOT_TOKEN_SECRET` diperlukan Core untuk login warga, bukan Integrator. Jangan kirim token warga ke Integrator.
 - `INTEGRATOR_BIND_PORT` default 8100. Compose mengikat Core 8000 dan Integrator 8100 hanya ke `127.0.0.1`; keduanya tidak terbuka ke internet secara default.
 
@@ -112,13 +113,13 @@ Handler `httpx.MockTransport` memverifikasi agregasi CourtSlot, AERIVA, LocalLoo
 Database Core berada di volume Docker `courtslot_data` pada `/data/courtslot.sqlite3`. Integrator tidak membutuhkan volume karena cache hanya in-memory. Sebelum update Core yang mengubah skema, buat backup dengan SQLite Online Backup API (ganti tanggal dengan tanggal operasional dan pastikan nama tujuan belum ada):
 
 ```powershell
-docker compose exec -T api python -c "import sqlite3; source=sqlite3.connect('/data/courtslot.sqlite3'); target=sqlite3.connect('/data/courtslot-backup-YYYYMMDD.sqlite3'); source.backup(target); target.close(); source.close()"
-docker compose exec -T api python -c "import sqlite3; db=sqlite3.connect('/data/courtslot-backup-YYYYMMDD.sqlite3'); print(db.execute('PRAGMA quick_check').fetchone()[0]); db.close()"
+docker compose exec -T core-service python -c "import sqlite3; source=sqlite3.connect('/data/courtslot.sqlite3'); target=sqlite3.connect('/data/courtslot-backup-YYYYMMDD.sqlite3'); source.backup(target); target.close(); source.close()"
+docker compose exec -T core-service python -c "import sqlite3; db=sqlite3.connect('/data/courtslot-backup-YYYYMMDD.sqlite3'); print(db.execute('PRAGMA quick_check').fetchone()[0]); db.close()"
 ```
 
 Hasil pemeriksaan harus `ok`; simpan salinan backup terpisah dari volume bila melakukan pemeliharaan persisten. Jangan menyalin file database aktif dengan filesystem copy biasa.
 
-Migrasi v4 berjalan otomatis ketika Core mulai dan mempertahankan data versi sebelumnya. Setelah backup dan verifikasi Compose:
+Migrasi v4–v5 berjalan otomatis ketika Core mulai dan mempertahankan data versi sebelumnya. Setelah backup dan verifikasi Compose:
 
 ```powershell
 docker compose up --build -d core-service gateway tunnel

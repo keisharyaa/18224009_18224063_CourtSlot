@@ -21,7 +21,8 @@ type Props = { reservation: Reservation; onPress: () => void };
 
 export function ReservationCard({ reservation, onPress }: Props) {
   const date = dateParts(reservation.start);
-  const cancelled = reservation.status === 'CANCELLED_BY_USER';
+  const cancelled = reservation.status.startsWith('CANCELLED_') || reservation.status === 'EXPIRED_UNPAID';
+  const pendingPayment = reservation.status === 'PENDING_PAYMENT';
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`Detail reservasi ${reservation.facility_name}`} onPress={onPress}>
       <AppCard style={styles.card}>
@@ -30,7 +31,7 @@ export function ReservationCard({ reservation, onPress }: Props) {
           <Text style={styles.name} numberOfLines={1}>{reservation.facility_name}</Text>
           <Text style={styles.meta} numberOfLines={1}>{reservation.unit_id}</Text>
           <Text style={styles.meta}>{date.weekday}, {reservation.start.slice(11, 16)}–{reservation.end.slice(11, 16)}</Text>
-          <AppBadge label={cancelled ? 'Dibatalkan' : 'Terkonfirmasi'} variant={cancelled ? 'occupied' : 'confirmed'} style={styles.badge} />
+          <AppBadge label={pendingPayment ? 'Menunggu pembayaran' : cancelled ? 'Dibatalkan / kedaluwarsa' : reservation.status === 'NO_SHOW' ? 'Tidak hadir' : 'Terkonfirmasi'} variant={pendingPayment ? 'warning' : cancelled ? 'occupied' : 'confirmed'} style={styles.badge} />
         </View>
         <Feather name="chevron-right" size={20} color={colors.text2} />
       </AppCard>

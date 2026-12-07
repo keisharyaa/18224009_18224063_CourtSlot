@@ -5,7 +5,7 @@ from pathlib import Path
 from .config import database_path
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 @contextmanager
@@ -206,6 +206,61 @@ def initialize(path: Path | None = None) -> None:
                 PRAGMA user_version = 4;
                 COMMIT;
             """)
+            violations = db.execute("PRAGMA foreign_key_check").fetchall()
+            if violations:
+                raise RuntimeError("Database migration produced foreign-key violations")
+            version = 4
+        if version == 4:
+            db.execute("PRAGMA foreign_keys = OFF")
+            db.executescript("""
+                BEGIN IMMEDIATE;
+                CREATE TABLE reservations_v5 (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id),
+                    unit_id TEXT NOT NULL REFERENCES bookable_units(id),
+                    start_utc TEXT NOT NULL,
+                    end_utc TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN (
+                        'CONFIRMED','PENDING_PAYMENT','EXPIRED_UNPAID','CHECKED_IN','COMPLETED','NO_SHOW',
+                        'CANCELLED_BY_USER','CANCELLED_BY_STAFF','CANCELLED_BY_CLOSURE'
+                    )),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    slot_count INTEGER NOT NULL CHECK (slot_count > 0),
+                    party_size INTEGER NOT NULL CHECK (party_size > 0),
+                    source TEXT NOT NULL CHECK (source IN ('APP','STAFF')),
+                    reschedule_count INTEGER NOT NULL CHECK (reschedule_count >= 0),
+                    cancel_reason TEXT,
+                    total_fee INTEGER NOT NULL DEFAULT 0 CHECK (total_fee >= 0),
+                    refund_required INTEGER NOT NULL DEFAULT 0 CHECK (refund_required IN (0,1))
+                );
+                INSERT INTO reservations_v5
+                    (id,user_id,unit_id,start_utc,end_utc,status,created_at,updated_at,slot_count,party_size,source,
+                     reschedule_count,cancel_reason,total_fee,refund_required)
+                    SELECT id,user_id,unit_id,start_utc,end_utc,status,created_at,updated_at,slot_count,party_size,source,
+                           reschedule_count,cancel_reason,0,0 FROM reservations;
+                DROP TABLE reservations;
+                ALTER TABLE reservations_v5 RENAME TO reservations;
+                CREATE INDEX reservations_owner ON reservations(user_id,start_utc);
+                CREATE INDEX reservations_slot_status ON reservations(unit_id,start_utc,status);
+                ALTER TABLE unit_booking_policies ADD COLUMN payment_hold_minutes INTEGER NOT NULL DEFAULT 15
+                    CHECK (payment_hold_minutes > 0);
+                CREATE TABLE payments (
+                    id TEXT PRIMARY KEY,
+                    reservation_id TEXT NOT NULL UNIQUE REFERENCES reservations(id),
+                    amount INTEGER NOT NULL CHECK (amount > 0),
+                    status TEXT NOT NULL CHECK (status IN ('PENDING','PAID','EXPIRED','FAILED','CANCELLED')),
+                    channel TEXT NOT NULL CHECK (channel = 'SANDBOX'),
+                    reference_code TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    paid_at TEXT
+                );
+                CREATE INDEX payments_status_expiry ON payments(status,expires_at);
+                PRAGMA user_version = 5;
+                COMMIT;
+            """)
+            db.execute("PRAGMA foreign_keys = ON")
             violations = db.execute("PRAGMA foreign_key_check").fetchall()
             if violations:
                 raise RuntimeError("Database migration produced foreign-key violations")

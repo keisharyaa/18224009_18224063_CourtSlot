@@ -13,12 +13,14 @@ def test_schema_and_seed_survive_restart(tmp_path):
     seed(path)
     initialize(path)
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
         assert db.execute("SELECT count(*) FROM facilities").fetchone()[0] >= 12
         assert db.execute("SELECT count(*) FROM bookable_units").fetchone()[0] >= 35
         assert db.execute("SELECT count(*) FROM bookable_units WHERE booking_model = 'EXCLUSIVE_SLOT' AND slot_minutes = 60 AND capacity = 1 AND timezone = 'Asia/Jakarta'").fetchone()[0] >= 3
         assert db.execute("SELECT booking_model,capacity FROM bookable_units WHERE id = 'unit-bandung-ruang-baca-capacity'").fetchone() == ("CAPACITY_BASED", 8)
         assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='one_exclusive_item_per_slot'").fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='payments'").fetchone()[0] == 1
+        assert db.execute("SELECT payment_hold_minutes FROM unit_booking_policies WHERE unit_id='unit-bandung-pavilion-1'").fetchone()[0] == 15
 
 
 def test_seed_catalog_has_coordinates_policy_categories_and_rich_unit_data(tmp_path):

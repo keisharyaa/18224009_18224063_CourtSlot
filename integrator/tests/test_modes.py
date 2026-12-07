@@ -66,7 +66,67 @@ def test_all_sources_unavailable_still_returns_http_200():
     with TestClient(app) as client:
         response = client.get("/api/v1/visit-plan", params={
             "start": "2026-12-05T07:00:00+07:00", "end": "2026-12-05T08:00:00+07:00",
-            "facility_id": "fac-demo-field", "lat": -6.9, "lon": 107.6,
+            "facility_id": "fac-bandung-mock-park", "lat": -6.9, "lon": 107.6,
         })
     assert response.status_code == 200
     assert {source["status"] for source in response.json()["sources"].values()} == {"unavailable"}
+
+
+def test_real_mode_uses_contract_target_bases_when_urls_are_not_overridden(monkeypatch):
+    from app.config import Settings
+
+    for name in (
+        "COURTSLOT_PARTNER_BASE_URL", "COURTSLOT_BASE_URL", "COURTSLOT_PARTNER_API_KEY",
+        "AERIVA_BASE_URL", "AERIVA_API_KEY", "LOCALLOOP_BASE_URL", "LOCALLOOP_API_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("INTEGRATION_MODE", "real")
+    config = Settings.from_env()
+    assert config.integration_mode == "real"
+    assert config.courtslot_base_url == "https://courtslot.stei.fun"
+    assert config.aeriva_base_url == "https://aeriva.stei.site"
+    assert config.localloop_base_url == "https://localloop.stei.fun"
+
+
+def test_aeriva_forecast_range_error_maps_to_not_covered():
+    config = Settings("https://courtslot.mock", "key-c", "https://aeriva.mock", "key-a",
+                      "https://localloop.mock", "key-l", request_timeout_seconds=1)
+
+    def partner(request):
+        if request.url.host == "aeriva.mock":
+            return httpx.Response(422, json={"error": {
+                "code": "OUT_OF_FORECAST_RANGE", "message": "Forecast range is not covered.",
+            }})
+        return httpx.Response(200, json={"items": []})
+
+    app = create_app(lambda: PartnerGateway(config, transport=httpx.MockTransport(partner)))
+    with TestClient(app) as client:
+        response = client.get("/api/v1/visit-plan", params={
+            "start": "2030-01-05T07:00:00+07:00", "end": "2030-01-05T08:00:00+07:00",
+            "lat": -6.9, "lon": 107.6,
+        })
+    assert response.status_code == 200
+    body = response.json()
+    assert body["sources"]["aeriva"]["status"] == "not_covered"
+    assert body["environment"]["assessment"] is None
+    assert body["environment"]["recommendations"] is None
+
+
+def test_localloop_uses_selected_city_as_textual_location_filter():
+    config = Settings("https://courtslot.mock", "key-c", "https://aeriva.mock", "key-a",
+                      "https://localloop.mock", "key-l", request_timeout_seconds=1)
+    locations = []
+
+    def partner(request):
+        if request.url.host == "localloop.mock":
+            locations.append(request.url.params.get("location"))
+            return httpx.Response(200, json={"items": []})
+        return httpx.Response(200, json={"items": [], "next_cursor": None})
+
+    app = create_app(lambda: PartnerGateway(config, transport=httpx.MockTransport(partner)))
+    with TestClient(app) as client:
+        response = client.get("/api/v1/visit-plan", params={
+            "start": "2026-12-05T07:00:00+07:00", "end": "2026-12-05T08:00:00+07:00", "city": "Bandung",
+        })
+    assert response.status_code == 200
+    assert locations == ["Bandung"]

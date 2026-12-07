@@ -30,7 +30,7 @@ export default function ReservationDetailScreen() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [error, setError] = useState('');
   const reservation = query.data?.find((item) => item.id === reservationId);
-  const canCancel = reservation?.status === 'CONFIRMED' && new Date(reservation.start).getTime() > Date.now();
+  const canCancel = (reservation?.status === 'CONFIRMED' || reservation?.status === 'PENDING_PAYMENT') && new Date(reservation.start).getTime() > Date.now();
 
   const confirmCancel = async () => {
     if (!reservation) return;
@@ -47,21 +47,25 @@ export default function ReservationDetailScreen() {
   if (query.isLoading) return <View style={styles.page}><LoadingView title="Memuat detail reservasi…" /></View>;
   if (query.isError || !reservation) return <View style={styles.page}><AppHeader title="Detail reservasi" onBack={() => router.back()} /><View style={styles.state}><ErrorView title="Reservasi tidak ditemukan" description="Daftar reservasi tidak dapat dimuat atau reservasi ini sudah tidak tersedia." onRetry={() => { void query.refetch(); }} /></View></View>;
 
-  const cancelled = reservation.status === 'CANCELLED_BY_USER';
+  const cancelled = reservation.status.startsWith('CANCELLED_') || reservation.status === 'EXPIRED_UNPAID';
+  const pendingPayment = reservation.status === 'PENDING_PAYMENT';
   return (
     <View style={styles.page}>
       <AppHeader title="Detail Reservasi" subtitle={reservation.id} onBack={() => router.back()} />
       <ScrollView contentContainerStyle={styles.content}>
-        <AppBadge label={cancelled ? 'Dibatalkan' : 'Terkonfirmasi'} variant={cancelled ? 'occupied' : 'confirmed'} />
+        <AppBadge label={pendingPayment ? 'Menunggu pembayaran' : cancelled ? 'Dibatalkan / kedaluwarsa' : reservation.status === 'NO_SHOW' ? 'Tidak hadir' : 'Terkonfirmasi'} variant={pendingPayment ? 'warning' : cancelled ? 'occupied' : 'confirmed'} />
         <AppCard style={styles.details}>
           <View style={styles.row}><Text style={styles.label}>Fasilitas</Text><Text style={styles.value}>{reservation.facility_name}</Text></View>
           <View style={styles.row}><Text style={styles.label}>Unit</Text><Text style={styles.value}>{reservation.unit_id}</Text></View>
           <View style={styles.row}><Text style={styles.label}>Tanggal</Text><Text style={styles.value}>{formatDate(reservation.start)}</Text></View>
           <View style={styles.row}><Text style={styles.label}>Waktu</Text><Text style={styles.value}>{reservation.start.slice(11, 16)}–{reservation.end.slice(11, 16)}</Text></View>
           <View style={styles.rule} />
-          <Text style={styles.note}>Pemesanan ini menggunakan satu slot operasional.</Text>
+          <Text style={styles.note}>{reservation.slot_count ?? 1} slot · {reservation.party_size ?? 1} peserta · sumber {reservation.source ?? 'APP'}</Text>
+          {reservation.total_fee ? <Text style={styles.note}>Tarif tercatat: Rp{reservation.total_fee.toLocaleString('id-ID')}</Text> : null}
+          {reservation.refund_required ? <Text style={styles.note}>Pengembalian diproses instansi melalui kanal resmi di luar aplikasi.</Text> : null}
         </AppCard>
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+        {pendingPayment ? <AppButton label="Lanjutkan pembayaran simulasi" onPress={() => router.push({ pathname: '/payment/[reservationId]', params: { reservationId: reservation.id } })} /> : null}
         {canCancel ? <>
           <AppButton label="Batalkan Reservasi" variant="outline" onPress={() => setDialogOpen(true)} style={styles.cancelButton} />
           <Text style={styles.cancelNote}>Pembatalan hanya tersedia sebelum waktu mulai.</Text>

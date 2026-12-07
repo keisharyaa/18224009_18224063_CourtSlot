@@ -87,9 +87,9 @@ async def _courtslot(gateway, facility_id, city, start, end):
     }
 
 
-async def _localloop(gateway, event_location, start, end, event_id):
+async def _localloop(gateway, event_location, city, start, end, event_id):
     requests = [_capture(gateway, "localloop", "/api/public/events",
-                         {"location": event_location, "starts_from": start.isoformat(), "starts_before": end.isoformat()})]
+                         {"location": event_location or city, "starts_from": start.isoformat(), "starts_before": end.isoformat()})]
     if event_id is not None:
         requests.append(_capture(gateway, "localloop", f"/api/public/events/{event_id}"))
     results = await asyncio.gather(*requests)
@@ -153,9 +153,15 @@ async def _aeriva(gateway, lat, lon, start, end, location_source):
 
     environment = {"location": {"lat": lat, "lon": lon, "selected_from": location_source},
                    "assessment": assessment_data, "recommendations": recommendation_data}
-    if valid_assessment and not covered_periods:
+    outside_forecast = bool(failures) and all(error.code == "OUT_OF_FORECAST_RANGE" for error in failures)
+    no_assessment_data = valid_assessment and assessment_data.get("data_status") == "unavailable"
+    if (valid_assessment and not no_assessment_data and not covered_periods) or outside_forecast:
         status = _status("not_covered", payloads=payloads, code="NOT_COVERED",
                          message="AERIVA tidak menyediakan prakiraan untuk rentang waktu ini; tidak ada peringatan atau rekomendasi ditampilkan.")
+        environment = {"location": environment["location"], "assessment": None, "recommendations": None}
+    elif no_assessment_data:
+        status = _status("unavailable", payloads=payloads, code="NO_ASSESSMENT_DATA",
+                         message="AERIVA tidak memiliki data lingkungan untuk periode ini; kondisi tidak dianggap aman.")
         environment = {"location": environment["location"], "assessment": None, "recommendations": None}
     elif failures:
         first = failures[0]
@@ -244,7 +250,7 @@ def create_app(gateway_factory=None):
         gateway = app.state.gateway
         core, events = await asyncio.gather(
             _courtslot(gateway, facility_id, city, start, end),
-            _localloop(gateway, event_location, start, end, event_id),
+            _localloop(gateway, event_location, city, start, end, event_id),
         )
         location_source = "user_confirmed"
         environment_location = (lat, lon) if lat is not None and lon is not None else None

@@ -24,7 +24,9 @@ export default function ReservationsScreen() {
 
   const items = useMemo(() => (data ?? []).filter((reservation) => {
     const inPast = new Date(reservation.start).getTime() <= Date.now();
-    return tab === 'upcoming' ? reservation.status === 'CONFIRMED' && !inPast : reservation.status === 'CANCELLED_BY_USER' || inPast;
+    return tab === 'upcoming'
+      ? (reservation.status === 'CONFIRMED' || reservation.status === 'PENDING_PAYMENT') && !inPast
+      : !((reservation.status === 'CONFIRMED' || reservation.status === 'PENDING_PAYMENT') && !inPast);
   }).sort((a, b) => tab === 'upcoming' ? a.start.localeCompare(b.start) : b.start.localeCompare(a.start)), [data, tab]);
 
   const openReservation = (reservation: Reservation) => router.push({ pathname: '/reservations/[reservationId]', params: { reservationId: reservation.id } });

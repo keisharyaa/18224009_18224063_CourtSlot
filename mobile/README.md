@@ -1,6 +1,6 @@
 ﻿# CourtSlot mobile scaffold
 
-Expo SDK 58 / React Native / TypeScript app using Expo Router. Authentication is implemented; facility and reservation product flows remain scaffold-only.
+Expo SDK 58 / React Native / TypeScript app using Expo Router. Citizen authentication, facility browsing, monthly availability, contiguous multi-slot selection, reservation/cancellation, Rencana Kunjungan, and sandbox payment confirmation are implemented. Staff/admin workflows and full profile analytics remain unavailable.
 
 ## Start
 
@@ -19,7 +19,8 @@ This project targets Expo SDK 58 for compatibility with the matching Expo Go rel
 - `app/`: Expo Router routes and navigation shell
 - `src/features/auth/`: authentication feature
 - `src/features/facilities/`: facility catalogue and availability feature
-- `src/features/reservations/`: reservation feature
+- `src/features/reservations/`: reservation and sandbox payment feature
+- `src/features/visitPlan/`: read-only CourtSlot/AERIVA/LocalLoop aggregation
 - `src/components/`: shared UI components
 - `src/services/`: HTTP client and secure token storage
 - `src/constants/`: API configuration and storage keys

@@ -12,13 +12,14 @@ Publicly readable internal MVP routes expose facility list/detail and dated unit
 |---|---|---|
 | Facility and unit read | Implemented | Internal routes are unpaginated. |
 | Availability read | Implemented | One date per unit internally; partner supports bounded time window. |
-| Exclusive-slot reservation | Implemented | 60-minute slots; schema v4 enforces the exclusive partial unique index while capacity-based units use participant totals. |
+| Exclusive-slot reservation | Implemented | Schema v5 retains the v4 exclusive partial unique index while capacity-based units use participant totals. |
 | Cancellation | Implemented | Owner-only, before slot start. |
 | Capacity-based reservations | Implemented, core path | Transaction sums active `party_size`; no staff walk-in path yet. |
 | Booking quotas / advance window / holidays | Partial | Seed policies enforce max advance, minimum lead time, weekly category quota, holidays, and scheduled closures; no admin policy-management API. |
 | Monthly calendar / reason per slot | Implemented, core path | Derived from operations, policy, holiday, closure, capacity, and reservations; API tests cover month and closure. |
-| Multi-slot reservations | Implemented, core path | Consecutive same-unit items are written atomically; exclusive partial unique index in schema v4. |
+| Multi-slot reservations | Implemented, core path | Consecutive same-unit items are written atomically; exclusive partial unique index is retained in schema v5. |
 | Rescheduling | Implemented, citizen path | Same unit, before start, policy-limited, multi-slot; no priority exception workflow for closure yet. |
+| Payment simulation | Implemented, citizen path | Schema v5, server-side tariff calculation, expiring slot hold, owner-scoped idempotent sandbox confirmation, and refund-required marker; no real processor/funds. |
 | Admin/staff roles and operations | Missing | No role model or management routes. |
 | Scheduled unit closure | Partial | Seeded closure blocks calendar and partner availability; admin workflow and automatic cancellation/priority are missing. |
 | Check-in / no-show / penalties | Missing | No data or routes. |

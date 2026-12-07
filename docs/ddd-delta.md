@@ -27,4 +27,4 @@ Dokumen ini mencatat keputusan produk yang lebih baru daripada DDD revisi. DDD u
 
 ## Status
 
-Catatan delta ini adalah keputusan produk/implementasi, bukan bukti bahwa seluruh perilaku telah tersedia di backend/mobile atau dikonfirmasi oleh mitra. Kontrak resmi AERIVA yang ditemukan adalah dokumen v1.0.0 tanggal 22 November 2026; kontrak LocalLoop yang terpisah dan konfirmasi tertulis terbaru AERIVA tidak ditemukan di repository. Integrasi real belum diverifikasi dengan kredensial asli.
+Catatan delta ini adalah keputusan produk/implementasi, bukan bukti bahwa seluruh perilaku telah tersedia atau dikonfirmasi oleh mitra. Core schema v5 dan UI warga menjalankan pencatatan pembayaran sandbox (`PENDING_PAYMENT` → `PAID`/`CONFIRMED`) tanpa memproses uang; QR, strike, role, notifikasi, closure workflow, dan pengembalian dana tetap belum diimplementasikan. Kontrak resmi AERIVA yang ditemukan adalah dokumen v1.0.0 tanggal 22 November 2026; kontrak LocalLoop yang terpisah dan konfirmasi tertulis terbaru AERIVA tidak ditemukan di repository. Adapter mode real diarahkan ke URL kontrak tetapi koneksi belum diverifikasi dengan kredensial asli.

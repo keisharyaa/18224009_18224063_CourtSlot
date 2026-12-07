@@ -12,7 +12,7 @@ File Compose dan Nginx adalah konfigurasi yang harus diverifikasi operator sebel
 2. Buat Cloudflare Tunnel dan route hostname HTTPS menuju service `gateway:80`; salin token hanya ke environment lokal/STB, jangan ke repo atau chat.
 3. Minta key CourtSlot yang terpisah untuk AERIVA dan LocalLoop. Simpan pada environment Core; buat key tambahan `COURTSLOT_PARTNER_API_KEY` khusus Integrator dan pasangkan sebagai `COURTSLOT_PARTNER_API_KEY` pada host Integrator. Semua key dapat dicabut dengan mengganti nilainya dan restart service terkait.
 4. Pastikan URL dasar/key resmi AERIVA dan LocalLoop diperoleh dari pemilik melalui kanal privat. URL contoh kontrak adalah target rancangan, bukan endpoint yang telah diverifikasi.
-5. Buat nilai `COURTSLOT_TOKEN_SECRET` acak minimal 32 karakter. Isi variabel yang diperlukan pada environment deployment berdasarkan `.env.example`; jangan menyalin nilai rahasia ke dokumentasi.
+5. Buat nilai `COURTSLOT_TOKEN_SECRET` acak minimal 32 karakter. Isi variabel yang diperlukan pada environment deployment berdasarkan `.env.example`; jangan menyalin nilai rahasia ke dokumentasi. Pastikan `PAYMENT_MODE=sandbox` hanya untuk demo status, bukan transaksi uang.
 
 ## Validasi dan start
 
@@ -61,7 +61,7 @@ Hasil `quick_check` harus `ok`. Simpan salinan backup terpisah dari volume sebel
 
 ## Integrator di luar STB
 
-Pada host terpisah, gunakan `compose.integrator.yaml` dan konfigurasi `integrator/.env.example` sebagai daftar nama variabel. Atur `INTEGRATION_MODE=mock` untuk fixture lokal atau `real` dengan URL/key dari pemilik layanan. `COURTSLOT_PARTNER_BASE_URL`, `COURTSLOT_PARTNER_API_KEY`, `AERIVA_BASE_URL`, `AERIVA_API_KEY`, `LOCALLOOP_BASE_URL`, dan `LOCALLOOP_API_KEY` hanya tersedia di host Integrator. Integrator menerima parameter non-identitas; ia tidak menerima JWT/identitas warga dan tidak memiliki hak booking.
+Pada host terpisah, gunakan `compose.integrator.yaml` dan konfigurasi `integrator/.env.example` sebagai daftar nama variabel. Atur `INTEGRATION_MODE=mock` untuk fixture lokal atau `real` dengan key dari pemilik layanan; URL default mode real mengikuti kontrak (`courtslot.stei.fun`, `aeriva.stei.site`, `localloop.stei.fun`) dan dapat dioverride. `COURTSLOT_PARTNER_BASE_URL`, `COURTSLOT_PARTNER_API_KEY`, `AERIVA_BASE_URL`, `AERIVA_API_KEY`, `LOCALLOOP_BASE_URL`, dan `LOCALLOOP_API_KEY` hanya tersedia di host Integrator. Integrator menerima parameter non-identitas; ia tidak menerima JWT/identitas warga dan tidak memiliki hak booking.
 
 Integrasi `real` tidak boleh disebut berhasil sebelum request nyata dilakukan dengan key resmi dan responsnya diverifikasi. Mode mock tidak membutuhkan kredensial partner. Bukti uji/log hanya mencatat nama sumber, status, durasi, dan waktu; jangan log key, token, atau data warga.
 

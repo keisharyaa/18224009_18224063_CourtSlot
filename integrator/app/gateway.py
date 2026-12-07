@@ -124,6 +124,17 @@ class PartnerGateway:
                         continue
                 if response.status_code in {502, 503, 504} and attempt == 0:
                     continue
+                if response.status_code == 422:
+                    try:
+                        error_body = response.json()
+                    except ValueError:
+                        error_body = {}
+                    nested = error_body.get("error", error_body) if isinstance(error_body, dict) else {}
+                    upstream_code = nested.get("code") if isinstance(nested, dict) else None
+                    if upstream_code == "OUT_OF_FORECAST_RANGE":
+                        last_code = upstream_code
+                        last_message = nested.get("message") or "Prakiraan tidak mencakup rentang waktu ini."
+                        break
                 response.raise_for_status()
                 data = response.json()
                 payload = Payload(data, datetime.now(timezone.utc).isoformat(timespec="seconds"))

@@ -1,6 +1,6 @@
 # CourtSlot API contract (audit source)
 
-Historical audit basis: source as present on 2026-11-26. Implementation was extended on 2026-12-07; see the v4 update below for current additive internal routes. The FastAPI app exposes Swagger UI at `/api/docs`, ReDoc at `/api/redoc`, and generated OpenAPI JSON at `/api/openapi.json` when running. The three public partner endpoints remain fixed.
+Historical audit basis: source as present on 2026-11-26. Implementation was extended on 2026-12-07; see the v5 update below for current additive internal routes and sandbox payments. The FastAPI app exposes Swagger UI at `/api/docs`, ReDoc at `/api/redoc`, and generated OpenAPI JSON at `/api/openapi.json` when running. The three public partner endpoints remain fixed.
 
 Base path: local development commonly `http://127.0.0.1:8000`; production URL is **NOT VERIFIED**. Timestamps are ISO 8601. Internal and partner authentication are separate. No partner credential belongs in a mobile app.
 
@@ -17,6 +17,8 @@ Base path: local development commonly `http://127.0.0.1:8000`; production URL is
 | POST | `/api/v1/reservations` | JWT Bearer | Book a slot |
 | GET | `/api/v1/reservations/me` | JWT Bearer | Current user's reservations |
 | POST | `/api/v1/reservations/{reservation_id}/cancel` | JWT Bearer | Cancel own future reservation |
+| GET | `/api/v1/reservations/{reservation_id}/payment` | JWT Bearer | Read own sandbox payment |
+| POST | `/api/v1/payments/{payment_id}/confirm` | JWT Bearer | Confirm payment status in sandbox |
 | GET | `/api/public/facilities` | `X-API-Key` | Partner facility catalogue |
 | GET | `/api/public/facilities/{facility_id}` | `X-API-Key` | Partner facility detail |
 | GET | `/api/public/facilities/{facility_id}/availability` | `X-API-Key` | Partner availability window |
@@ -51,17 +53,23 @@ Required query `date` as a date (`YYYY-MM-DD`). No auth. 200: `{"items":[{"start
 
 ### `POST /api/v1/reservations`
 
-Requires `Authorization: Bearer <token>`. Body: `{"unit_id":"...","start":"ISO datetime with explicit UTC offset"}`. 201: `{"id":"res-<uuid-hex>","unit_id":"...","start":"...","end":"...","status":"CONFIRMED"}`.
+Requires `Authorization: Bearer <token>`. Body: `{"unit_id":"...","start":"ISO datetime with explicit UTC offset"}`. 201: response includes reservation `id`, `unit_id`, `start`, `end`, `status`, `slot_count`, `party_size`, and server-calculated `total_fee`. A free reservation is `CONFIRMED`; a paid reservation is `PENDING_PAYMENT` with a sandbox payment descriptor (`id`, reference code, and expiry).
 
-Rules implemented: start must be future; facility must be open; requested start must align to an operating slot boundary, and a full slot must fit within opening hours. Booking is serialized with SQLite `BEGIN IMMEDIATE`; a partial unique index permits only one `CONFIRMED` reservation per unit/start. Errors: 400 `INVALID_REQUEST` for naive/past/out-of-hours/misaligned time; 401 `UNAUTHORIZED` for missing/invalid/expired token; 404 `NOT_FOUND` for absent unit; 409 `SLOT_UNAVAILABLE` for closed facility or occupied slot; 422 `detail` for malformed body; 503 `SOURCE_UNAVAILABLE` if token secret is not configured. Quotas, holidays, advance booking window, capacity bookings and payment are not implemented.
+Rules implemented: start must be future; facility must be open; requested consecutive slots must fit operating hours, unit limits, capacity and policy. Booking is serialized with SQLite `BEGIN IMMEDIATE`; active exclusive slots use the partial unique index. Fee is calculated server-side (`PER_SLOT` multiplies by slot count; `PER_PERSON` multiplies by party size and slot count). Free reservations are `CONFIRMED`; priced reservations become `PENDING_PAYMENT` and hold capacity until per-unit `payment_hold_minutes` expires (default 15).
 
 ### `GET /api/v1/reservations/me`
 
-Requires bearer token. 200: `{"items":[{"id":"...","unit_id":"...","facility_name":"...","start":"local ISO datetime","end":"local ISO datetime","status":"CONFIRMED|CANCELLED_BY_USER"},...]}` ordered by start descending. Empty result returns `{"items":[]}`. Missing/invalid token: 401.
+Requires bearer token. 200 includes each owned reservation, including `PENDING_PAYMENT` and `EXPIRED_UNPAID`, total fee, participant count, source, reschedule count, and refund flag. Pending holds count toward availability and weekly quota. Empty result returns `{"items":[]}`.
 
 ### `POST /api/v1/reservations/{reservation_id}/cancel`
 
-Requires bearer token; no body. 200: `{"id":"...","status":"CANCELLED_BY_USER"}`. Only the owner can cancel a `CONFIRMED` reservation before its start. 401 unauthorized; 404 `NOT_FOUND` for missing reservation or another user's reservation; 409 `CANNOT_CANCEL` for already-cancelled or started reservation.
+Requires bearer token; accepts optional `{"reason":"..."}`. Only the owner can cancel an upcoming confirmed or pending-payment reservation. Pending payment is marked `CANCELLED`; a previously paid reservation records `refund_required=true` and a note that the agency handles any refund outside the app. CourtSlot does not move money.
+
+### Sandbox payment operations
+
+`GET /api/v1/reservations/{reservation_id}/payment` is owner-scoped and returns only that reservation's `SANDBOX` status, amount, reference code, and expiry. `POST /api/v1/payments/{payment_id}/confirm` is owner-scoped, idempotent, and enabled only when `PAYMENT_MODE=sandbox`. Success transitions `PENDING_PAYMENT` → `CONFIRMED` and payment `PENDING` → `PAID`. Expiry is evaluated idempotently on reads and writes, sets `EXPIRED_UNPAID`, and releases the held items. Payment hold duration is stored in per-unit policy (`payment_hold_minutes`, default 15).
+
+Every payment UI displays **“Mode simulasi, tidak ada uang yang diproses”**. No card/bank data, real payment gateway, commission, fund custody, or transfer is implemented. `PAID` is only a simulated status record.
 
 ## Partner API (fixed contract)
 
@@ -89,7 +97,7 @@ Internal domain errors use the same envelope as partner (`error.code`, `error.me
 
 This list describes the source on the historical audit date, not the current implementation.
 
-## Additive internal API update — schema v4, 2026-12-07
+## Additive internal API update — schema v5, 2026-12-07
 
 The public partner paths, parameters, enums, and response shapes above remain unchanged. Current internal additions:
 
@@ -100,6 +108,6 @@ The public partner paths, parameters, enums, and response shapes above remain un
 
 `GET /api/v1/units/{unit_id}/slots?date=` retains `items`, `start`, `end`, and legacy `status`, with additive `remaining_capacity`, `bookable`, `reason`, `price_amount`, and `fee_basis`. `POST /api/v1/reservations` retains legacy `{unit_id,start}` and accepts optional `slot_count` and `party_size`; one reservation row has multiple `ReservationItem` rows. The cancel endpoint accepts an optional `reason`. Reschedule is owner-only, same-unit, multi-slot, and limited by per-unit policy. `GET /api/v1/facilities/{facility_id}` returns richer internal-only catalogue metadata; the partner serializer remains unchanged.
 
-SQLite schema v4 migrates v3 data additively, backfills a reservation item per legacy reservation, enforces append-only audit triggers, and adds a unique partial index on exclusive-slot keys. Capacity reservations use null keys and count participants transactionally. Seed now has a relative maintenance closure and holiday, mapped facility types, and synthetic Bandung catalogue data. `GET /api/health` and OpenAPI remain available.
+SQLite schema v5 migrates v4 reservation rows without data loss, adds sandbox payment records and hold policy, retains append-only audit triggers, and preserves the partial unique index for exclusive items. Capacity-based bookings count participants transactionally. Seed includes relative closure/holiday data and synthetic Bandung catalogue data. `GET /api/health` and OpenAPI remain available.
 
-Not implemented/verified as of this update: payment simulation, roles and agency scopes, official closure administration/cancellation workflow, QR check-in/no-show/strikes/suspension, staff actions, in-app notifications, full home/profile/reschedule mobile flows, real partner connectivity, live STB/HTTPS/Registry, and production key rotation. Current `min_start_minutes`, quota, calendar and basic cancellation/reschedule policy are enforced but have no admin policy-management API. Deployment hostname/TLS and actual rate limiting at the production edge remain NOT VERIFIED.
+Payment sandbox and citizen confirmation UI are implemented, but no real payment processor is connected. Not implemented/verified as of this update: roles and agency scopes, official closure administration/cancellation workflow, QR check-in/no-show/strikes/suspension, staff actions, in-app notifications, full home/profile/reschedule mobile flows, successful requests to real partners with official keys, live STB/HTTPS/Registry, and production key rotation. Current `min_start_minutes`, quota, calendar and basic cancellation/reschedule policy are enforced but have no admin policy-management API. Deployment hostname/TLS and actual rate limiting at the production edge remain NOT VERIFIED.

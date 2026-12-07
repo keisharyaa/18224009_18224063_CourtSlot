@@ -44,6 +44,9 @@ export default function BookingConfirmationScreen() {
   }, [slotsQuery.data, start, slotCount]);
   const slot = selectedSlots[0];
   const lastSlot = selectedSlots[selectedSlots.length - 1];
+  const estimatedTotal = unit?.fee_basis === 'PER_PERSON'
+    ? (unit.fee_amount ?? 0) * partySize * slotCount
+    : unit?.fee_basis === 'PER_SLOT' ? (unit.fee_amount ?? 0) * slotCount : 0;
 
   const confirm = async () => {
     setError('');
@@ -60,12 +63,16 @@ export default function BookingConfirmationScreen() {
       return;
     }
     try {
-      await booking.mutateAsync({ unit_id: unitId, start, slot_count: slotCount, party_size: partySize });
+      const created = await booking.mutateAsync({ unit_id: unitId, start, slot_count: slotCount, party_size: partySize });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: facilityKeys.slots(unitId, date) }),
         queryClient.invalidateQueries({ queryKey: reservationKeys.mine }),
       ]);
-      router.replace('/reservations');
+      if (created.status === 'PENDING_PAYMENT') {
+        router.replace({ pathname: '/payment/[reservationId]', params: { reservationId: created.id } });
+      } else {
+        router.replace('/reservations');
+      }
     } catch (requestError) {
       const code = axios.isAxiosError(requestError) ? (requestError.response?.data as { error?: { code?: string } } | undefined)?.error?.code : undefined;
       if (code === 'SLOT_UNAVAILABLE') setConflictVisible(true);
@@ -93,9 +100,9 @@ export default function BookingConfirmationScreen() {
           <View style={styles.line}><Text style={styles.label}>Waktu</Text><Text style={styles.value}>{formatTime(slot.start)}–{formatTime(lastSlot.end)}</Text></View>
           <View style={styles.line}><Text style={styles.label}>Durasi</Text><Text style={styles.value}>{slotCount * unit.slot_minutes} menit ({slotCount} slot)</Text></View>
           <View style={styles.line}><Text style={styles.label}>Peserta</Text><Text style={styles.value}>{partySize} orang</Text></View>
-          <View style={styles.line}><Text style={styles.label}>Tarif</Text><Text style={styles.value}>{unit.fee_amount ? `Rp${unit.fee_amount.toLocaleString('id-ID')} ${unit.fee_basis === 'PER_PERSON' ? '/ orang' : '/ slot'}` : 'Gratis'}</Text></View>
+          <View style={styles.line}><Text style={styles.label}>Estimasi tarif</Text><Text style={styles.value}>{estimatedTotal ? `Rp${estimatedTotal.toLocaleString('id-ID')}` : 'Gratis'}</Text></View>
           <View style={styles.rule} />
-          <Text style={styles.note}>Ketersediaan dan total biaya final dihitung oleh Core saat reservasi dikirim.</Text>
+          <Text style={styles.note}>Total final dihitung dan dikembalikan oleh Core. Jika berbayar, slot ditahan sementara dan konfirmasi hanya mencatat status simulasi.</Text>
         </AppCard>
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       </ScrollView>

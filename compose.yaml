@@ -9,6 +9,7 @@ services:
       COURTSLOT_LOCALLOOP_API_KEY: ${COURTSLOT_LOCALLOOP_API_KEY:-}
       COURTSLOT_PARTNER_API_KEY: ${COURTSLOT_PARTNER_API_KEY:-}
       COURTSLOT_TOKEN_SECRET: ${COURTSLOT_TOKEN_SECRET:-}
+      PAYMENT_MODE: ${PAYMENT_MODE:-sandbox}
     mem_limit: 256m
     cpus: 0.75
     volumes:
@@ -33,6 +34,7 @@ services:
 
   tunnel:
     image: cloudflare/cloudflared:2026.1.1
+    network_mode: host
     command: ["tunnel", "--no-autoupdate", "run", "--token", "${CLOUDFLARE_TUNNEL_TOKEN:-}"]
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}

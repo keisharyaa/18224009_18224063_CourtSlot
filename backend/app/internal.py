@@ -1,5 +1,6 @@
 """Citizen API and transactional reservation rules."""
 import json
+import os
 import sqlite3
 import uuid
 from calendar import monthrange
@@ -10,6 +11,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from .db import connection
+from .payments import expire_unpaid, utc_now_text
 from .public import PartnerError, facility
 from .security import TOKEN_SECONDS, create_token, current_user, hash_password, verify_password
 
@@ -45,7 +47,7 @@ def audit(db, actor_id, event_type, entity_type, entity_id, details, timestamp):
 def occupancy(db, unit_id, start_utc, exclude_id=None):
     query = """SELECT COALESCE(sum(i.party_size),0) FROM reservation_items i
         JOIN reservations r ON r.id=i.reservation_id
-        WHERE i.unit_id=? AND i.start_utc=? AND r.status='CONFIRMED'"""
+        WHERE i.unit_id=? AND i.start_utc=? AND r.status IN ('CONFIRMED','PENDING_PAYMENT')"""
     args = [unit_id, start_utc]
     if exclude_id is not None:
         query += " AND r.id != ?"
@@ -81,7 +83,7 @@ def check_booking_policy(db, unit, user_id, local_start, exclude_reservation_id=
         week_end = datetime.combine(monday + timedelta(days=7), time.min, zone).astimezone(timezone.utc)
         query = """SELECT count(DISTINCT r.id) FROM reservations r
             JOIN bookable_units u ON u.id=r.unit_id
-            WHERE r.user_id=? AND u.quota_category=? AND r.status='CONFIRMED'
+            WHERE r.user_id=? AND u.quota_category=? AND r.status IN ('CONFIRMED','PENDING_PAYMENT')
               AND r.start_utc>=? AND r.start_utc<?"""
         args = [user_id, category, utc_text(week_start), utc_text(week_end)]
         if exclude_reservation_id is not None:
@@ -300,6 +302,7 @@ def slots(unit_id: str, date: date):
         unit = unit_query(db, unit_id)
         if unit is None:
             reject(404, "NOT_FOUND", "Unit tidak ditemukan.")
+        expire_unpaid(db)
         items = current_items(db, unit, date)
     return {"items": items}
 
@@ -317,6 +320,7 @@ def calendar(unit_id: str, month: str):
         unit = unit_query(db, unit_id)
         if unit is None:
             reject(404, "NOT_FOUND", "Unit tidak ditemukan.")
+        expire_unpaid(db)
         result = []
         for day_number in range(1, days + 1):
             day = date(year, month_number, day_number)
@@ -347,6 +351,7 @@ def reservation_body(row):
             "start": datetime.fromisoformat(row["start_utc"]).astimezone(zone).isoformat(timespec="seconds"),
             "end": datetime.fromisoformat(row["end_utc"]).astimezone(zone).isoformat(timespec="seconds"),
             "status": row["status"], "slot_count": row["slot_count"], "party_size": row["party_size"],
+            "total_fee": row["total_fee"], "refund_required": bool(row["refund_required"]),
             "source": row["source"], "reschedule_count": row["reschedule_count"],
             "reschedules_remaining": max(0, row["max_reschedules"] - row["reschedule_count"])}
 
@@ -355,33 +360,62 @@ def reservation_body(row):
 def book(body: Booking, user_id: str = Depends(current_user)):
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
+        expire_unpaid(db)
+        db.commit()
+        db.execute("BEGIN IMMEDIATE")
         unit = unit_query(db, body.unit_id)
         if unit is None:
             reject(404, "NOT_FOUND", "Unit tidak ditemukan.")
         local, item_slots = validate_requested_slots(db, unit, body.start, body.slot_count, body.party_size, user_id=user_id)
         reservation_id = "res-" + uuid.uuid4().hex
         timestamp = now_local()
+        fee_basis = unit["fee_basis"]
+        if fee_basis == "PER_SLOT":
+            total_fee = unit["fee_amount"] * body.slot_count
+        elif fee_basis == "PER_PERSON":
+            total_fee = unit["fee_amount"] * body.party_size * body.slot_count
+        else:
+            total_fee = 0
+        payment_mode = os.getenv("PAYMENT_MODE", "sandbox").strip().lower()
+        if total_fee and payment_mode != "sandbox":
+            reject(503, "PAYMENT_MODE_UNAVAILABLE", "Pembayaran simulasi sedang tidak diaktifkan.")
+        status = "PENDING_PAYMENT" if total_fee else "CONFIRMED"
         db.execute("""INSERT INTO reservations
-            (id,user_id,unit_id,start_utc,end_utc,status,created_at,updated_at,slot_count,party_size,source,reschedule_count)
-            VALUES (?,?,?,?,?,'CONFIRMED',?,?,?,?,'APP',0)""",
-            (reservation_id, user_id, unit["id"], utc_text(item_slots[0][0]), utc_text(item_slots[-1][1]),
-             timestamp, timestamp, body.slot_count, body.party_size))
+            (id,user_id,unit_id,start_utc,end_utc,status,created_at,updated_at,slot_count,party_size,source,reschedule_count,total_fee)
+            VALUES (?,?,?,?,?,?,?,?,?,?, 'APP',0,?)""",
+            (reservation_id, user_id, unit["id"], utc_text(item_slots[0][0]), utc_text(item_slots[-1][1]), status,
+             timestamp, timestamp, body.slot_count, body.party_size, total_fee))
         try:
             store_items(db, reservation_id, unit, item_slots, body.party_size)
         except sqlite3.IntegrityError:
             reject(409, "SLOT_UNAVAILABLE", "Salah satu slot sudah dipesan.")
+        payment = None
+        if total_fee:
+            policy = policy_for(db, unit["id"])
+            hold_minutes = int(policy["payment_hold_minutes"] if policy else 15)
+            expires_at = (datetime.now(timezone.utc) + timedelta(minutes=hold_minutes)).isoformat(timespec="seconds")
+            payment_id = "pay-" + uuid.uuid4().hex
+            reference_code = "SIM-" + uuid.uuid4().hex[:12].upper()
+            db.execute("""INSERT INTO payments
+                (id,reservation_id,amount,status,channel,reference_code,created_at,expires_at)
+                VALUES (?,?,?,'PENDING','SANDBOX',?,?,?)""",
+                (payment_id, reservation_id, total_fee, reference_code, timestamp, expires_at))
+            payment = {"id": payment_id, "status": "PENDING", "channel": "SANDBOX",
+                       "reference_code": reference_code, "expires_at": expires_at}
         db.execute("UPDATE facilities SET updated_at=? WHERE id=?", (timestamp, unit["facility_id"]))
         audit(db, user_id, "reservation.booked", "reservation", reservation_id,
               {"unit_id": unit["id"], "slot_count": body.slot_count, "party_size": body.party_size,
+               "total_fee": total_fee, "status": status,
                "starts_utc": [utc_text(slot[0]) for slot in item_slots]}, timestamp)
     return {"id": reservation_id, "unit_id": unit["id"], "start": item_slots[0][0].isoformat(timespec="seconds"),
-            "end": item_slots[-1][1].isoformat(timespec="seconds"), "status": "CONFIRMED",
-            "slot_count": body.slot_count, "party_size": body.party_size}
+            "end": item_slots[-1][1].isoformat(timespec="seconds"), "status": status,
+            "slot_count": body.slot_count, "party_size": body.party_size, "total_fee": total_fee, "payment": payment}
 
 
 @router.get("/reservations/me")
 def mine(user_id: str = Depends(current_user)):
     with connection() as db:
+        expire_unpaid(db)
         rows = db.execute("""SELECT r.*,u.timezone,COALESCE(p.max_reschedules,2) AS max_reschedules,f.name AS facility_name
             FROM reservations r JOIN bookable_units u ON u.id=r.unit_id JOIN facilities f ON f.id=u.facility_id
             LEFT JOIN unit_booking_policies p ON p.unit_id=u.id
@@ -397,6 +431,7 @@ def my_quota(user_id: str = Depends(current_user)):
     end = utc_text(datetime.combine(monday + timedelta(days=7), time.min, JAKARTA))
     result = []
     with connection() as db:
+        expire_unpaid(db)
         for category in QUOTA_CATEGORIES:
             limits = db.execute("""SELECT max_active_per_week FROM unit_booking_policies p
                 JOIN bookable_units u ON u.id=p.unit_id WHERE u.quota_category=? AND p.max_active_per_week IS NOT NULL""",
@@ -404,7 +439,7 @@ def my_quota(user_id: str = Depends(current_user)):
             limit = min((row[0] for row in limits), default=None)
             used = db.execute("""SELECT count(DISTINCT r.id) FROM reservations r
                 JOIN bookable_units u ON u.id=r.unit_id WHERE r.user_id=? AND u.quota_category=?
-                AND r.status='CONFIRMED' AND r.start_utc>=? AND r.start_utc<?""",
+                AND r.status IN ('CONFIRMED','PENDING_PAYMENT') AND r.start_utc>=? AND r.start_utc<?""",
                 (user_id, category, start, end)).fetchone()[0]
             result.append({"category": category, "used": used, "limit": limit,
                            "remaining": None if limit is None else max(0, limit - used)})
@@ -416,20 +451,31 @@ def cancel(reservation_id: str, body: Cancellation | None = None, user_id: str =
     reason = body.reason.strip() if body else ""
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
+        expire_unpaid(db)
+        db.commit()
+        db.execute("BEGIN IMMEDIATE")
         row = db.execute("""SELECT r.*,u.facility_id FROM reservations r JOIN bookable_units u ON u.id=r.unit_id
             WHERE r.id=? AND r.user_id=?""", (reservation_id, user_id)).fetchone()
         if row is None:
             reject(404, "NOT_FOUND", "Reservasi tidak ditemukan.")
-        if row["status"] != "CONFIRMED" or datetime.fromisoformat(row["start_utc"]) <= datetime.now(timezone.utc):
+        if row["status"] not in {"CONFIRMED", "PENDING_PAYMENT"} or datetime.fromisoformat(row["start_utc"]) <= datetime.now(timezone.utc):
             reject(409, "CANNOT_CANCEL", "Reservasi tidak dapat dibatalkan.")
+        payment = db.execute("SELECT * FROM payments WHERE reservation_id=?", (reservation_id,)).fetchone()
+        refund_required = bool(payment and payment["status"] == "PAID")
         timestamp = now_local()
-        db.execute("UPDATE reservations SET status='CANCELLED_BY_USER',cancel_reason=?,updated_at=? WHERE id=?",
-                   (reason, timestamp, reservation_id))
+        previous_status = row["status"]
+        db.execute("UPDATE reservations SET status='CANCELLED_BY_USER',cancel_reason=?,refund_required=?,updated_at=? WHERE id=?",
+                   (reason, int(refund_required), timestamp, reservation_id))
+        if payment and payment["status"] == "PENDING":
+            db.execute("UPDATE payments SET status='CANCELLED' WHERE id=?", (payment["id"],))
         db.execute("UPDATE reservation_items SET exclusive_slot_key=NULL WHERE reservation_id=?", (reservation_id,))
         db.execute("UPDATE facilities SET updated_at=? WHERE id=?", (timestamp, row["facility_id"]))
+        refund_note = "Pengembalian diproses instansi melalui kanal resmi di luar aplikasi." if refund_required else None
         audit(db, user_id, "reservation.cancelled", "reservation", reservation_id,
-              {"previous_status": "CONFIRMED", "reason": reason}, timestamp)
-    return {"id": reservation_id, "status": "CANCELLED_BY_USER", "reason": reason}
+              {"previous_status": previous_status, "reason": reason, "refund_required": refund_required,
+               "refund_note": refund_note}, timestamp)
+    return {"id": reservation_id, "status": "CANCELLED_BY_USER", "reason": reason,
+            "refund_required": refund_required, "refund_note": refund_note}
 
 
 @router.post("/reservations/{reservation_id}/reschedule")
@@ -437,6 +483,9 @@ def reschedule(reservation_id: str, body: Booking, user_id: str = Depends(curren
     if body.start.utcoffset() is None:
         reject(400, "INVALID_REQUEST", "Waktu harus menyertakan zona waktu.")
     with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        expire_unpaid(db)
+        db.commit()
         db.execute("BEGIN IMMEDIATE")
         previous = db.execute("""SELECT r.*,u.facility_id AS previous_facility_id,COALESCE(p.max_reschedules,2) AS max_reschedules
             FROM reservations r JOIN bookable_units u ON u.id=r.unit_id
@@ -453,6 +502,17 @@ def reschedule(reservation_id: str, body: Booking, user_id: str = Depends(curren
         unit = unit_query(db, body.unit_id)
         if unit is None:
             reject(404, "NOT_FOUND", "Unit tidak ditemukan.")
+        payment = db.execute("SELECT status,amount FROM payments WHERE reservation_id=?", (reservation_id,)).fetchone()
+        if unit["fee_basis"] == "PER_SLOT":
+            revised_fee = unit["fee_amount"] * body.slot_count
+        elif unit["fee_basis"] == "PER_PERSON":
+            revised_fee = unit["fee_amount"] * body.party_size * body.slot_count
+        else:
+            revised_fee = 0
+        if payment and payment["status"] == "PAID" and revised_fee != payment["amount"]:
+            reject(409, "PAYMENT_REPRICE_REQUIRED", "Biaya jadwal baru berbeda; jadwal berbayar tidak diubah tanpa pembayaran ulang resmi.")
+        if not payment and revised_fee:
+            reject(409, "PAYMENT_REQUIRED", "Jadwal tujuan berbayar; buat reservasi baru untuk memulai pembayaran simulasi.")
         local, item_slots = validate_requested_slots(db, unit, body.start, body.slot_count, body.party_size,
                                                      exclude_id=reservation_id, user_id=user_id)
         timestamp = now_local()
@@ -470,3 +530,54 @@ def reschedule(reservation_id: str, body: Booking, user_id: str = Depends(curren
     return {"id": reservation_id, "unit_id": unit["id"], "start": local.isoformat(timespec="seconds"),
             "end": item_slots[-1][1].isoformat(timespec="seconds"), "status": "CONFIRMED",
             "slot_count": body.slot_count, "reschedules_remaining": max(0, previous["max_reschedules"] - previous["reschedule_count"] - 1)}
+
+
+@router.get("/reservations/{reservation_id}/payment")
+def get_reservation_payment(reservation_id: str, user_id: str = Depends(current_user)):
+    with connection() as db:
+        expire_unpaid(db)
+        row = db.execute("""SELECT p.*,r.status AS reservation_status FROM payments p
+            JOIN reservations r ON r.id=p.reservation_id
+            WHERE p.reservation_id=? AND r.user_id=?""", (reservation_id, user_id)).fetchone()
+    if row is None:
+        reject(404, "NOT_FOUND", "Pembayaran tidak ditemukan untuk reservasi ini.")
+    return {"id": row["id"], "reservation_id": reservation_id, "amount": row["amount"],
+            "status": row["status"], "channel": row["channel"], "reference_code": row["reference_code"],
+            "created_at": row["created_at"], "expires_at": row["expires_at"], "paid_at": row["paid_at"],
+            "reservation_status": row["reservation_status"],
+            "label": "Mode simulasi, tidak ada uang yang diproses"}
+
+
+@router.post("/payments/{payment_id}/confirm")
+def confirm_sandbox_payment(payment_id: str, user_id: str = Depends(current_user)):
+    if os.getenv("PAYMENT_MODE", "sandbox").strip().lower() != "sandbox":
+        reject(503, "PAYMENT_MODE_UNAVAILABLE", "Konfirmasi simulasi pembayaran sedang dinonaktifkan.")
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        expire_unpaid(db)
+        db.commit()
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("""SELECT p.*,r.user_id,r.status AS reservation_status FROM payments p
+            JOIN reservations r ON r.id=p.reservation_id WHERE p.id=? AND r.user_id=?""",
+            (payment_id, user_id)).fetchone()
+        if row is None:
+            reject(404, "NOT_FOUND", "Pembayaran tidak ditemukan.")
+        if row["status"] == "PAID":
+            return {"payment_id": payment_id, "status": "PAID", "reservation_id": row["reservation_id"],
+                    "reservation_status": row["reservation_status"], "amount": row["amount"],
+                    "label": "Mode simulasi, tidak ada uang yang diproses"}
+        if row["status"] != "PENDING" or row["reservation_status"] != "PENDING_PAYMENT":
+            reject(409, "PAYMENT_NOT_PENDING", "Pembayaran tidak lagi menunggu konfirmasi.")
+        timestamp_utc = utc_now_text()
+        if row["expires_at"] <= timestamp_utc:
+            expire_unpaid(db)
+            reject(409, "PAYMENT_EXPIRED", "Waktu tahan slot habis. Buat reservasi baru untuk memilih slot lain.")
+        paid_at = now_local()
+        db.execute("UPDATE payments SET status='PAID',paid_at=? WHERE id=? AND status='PENDING'", (paid_at, payment_id))
+        db.execute("UPDATE reservations SET status='CONFIRMED',updated_at=? WHERE id=? AND status='PENDING_PAYMENT'",
+                   (paid_at, row["reservation_id"]))
+        audit(db, user_id, "payment.sandbox_confirmed", "payment", payment_id,
+              {"reservation_id": row["reservation_id"], "amount": row["amount"], "channel": "SANDBOX"}, paid_at)
+    return {"payment_id": payment_id, "status": "PAID", "reservation_id": row["reservation_id"],
+            "reservation_status": "CONFIRMED", "amount": row["amount"],
+            "label": "Mode simulasi, tidak ada uang yang diproses"}

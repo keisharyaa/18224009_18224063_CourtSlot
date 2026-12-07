@@ -10,8 +10,8 @@ from app.db import initialize
 from app.main import app
 from app.seed import seed
 
-FACILITY = "fac-bandung-lapangan"
-UNIT = "unit-bandung-lapangan-1"
+FACILITY = "fac-bandung-taman"
+UNIT = "unit-bandung-pavilion-1"
 PARTNER = {"X-API-Key": "test-aeriva"}
 
 
@@ -63,7 +63,7 @@ def test_migrate_filled_v1_database(tmp_path):
     initialize(path)
     initialize(path)
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
         assert db.execute("SELECT name FROM facilities WHERE id='fac-old'").fetchone() == ("Fasilitas Lama",)
         assert db.execute("SELECT name FROM bookable_units WHERE id='unit-old'").fetchone() == ("Unit Lama",)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -103,7 +103,7 @@ def test_migrate_populated_v3_preserves_rows_and_restores_exclusive_index(tmp_pa
         """)
     initialize(path)
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
         assert db.execute("SELECT count(*) FROM reservations WHERE id='res-v3'").fetchone()[0] == 1
         assert db.execute("SELECT count(*) FROM reservation_items WHERE reservation_id='res-v3'").fetchone()[0] == 1
         assert db.execute("SELECT max_advance_days,max_active_per_week FROM unit_booking_policies WHERE unit_id='unit-v3'").fetchone() == (14, 2)
@@ -137,7 +137,7 @@ def test_migrate_v2_preserves_existing_reservations(tmp_path):
         """)
     initialize(path)
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
         assert db.execute("SELECT unit_id,start_utc,status FROM reservations WHERE id='res-migration'").fetchone() == (
             "unit-old", "2026-12-05T00:00:00+00:00", "CONFIRMED")
         assert db.execute("SELECT count(*) FROM reservation_items WHERE reservation_id='res-migration'").fetchone()[0] == 1

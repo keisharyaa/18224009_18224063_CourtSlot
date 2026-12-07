@@ -53,18 +53,19 @@ Capacity/session booking, participant counts, quotas, tariff calculations, booki
 
 ## Update 2026-12-07
 
-- Core schema v4 retains v1/v2/v3 data, backfills reservation items, restores a partial unique index for exclusive slots, and prevents audit updates/deletes.
+- Core schema v5 migrates from earlier schemas without dropping reservation/user/facility data; v4 backfills reservation items/restores the exclusive partial unique index, and v5 adds sandbox payments/statuses/hold policy while retaining append-only audit.
 - Seed now contains synthetic Bandung-area catalogue data with coordinates, agency/contact/description/image placeholders, operation schedules, capacity and exclusive units, fee defaults, quota categories, relative holiday and maintenance closure.
 - Core supports month-based calendar/reasons, richer slot availability, participant capacity, atomic contiguous multi-slot booking, owner cancellation reason, same-unit multi-slot reschedule limits, and `/api/v1/me/quota`.
 - Mobile unit booking screen uses the monthly calendar and contiguous multi-slot selection. Latest `npm run typecheck` passed (2026-12-07).
-- Integrator supports explicit `mock|real` configuration, contract fixtures, source status `ok|stale|unavailable|not_covered`, and no warning/recommendation for uncovered AERIVA ranges. Real partner connectivity has not been verified.
-- Still not implemented: payment simulation, signed QR/check-in/no-show/strikes, role/agency-scope authorization and staff/admin workflows, automatic closure cancellation/priority, notifications, full home/profile screens, and real STB/tunnel/Registry deployment.
+- Integrator supports explicit `mock|real` modes, contract target URL defaults, source status `ok|stale|unavailable|not_covered`, and no recommendation when AERIVA is uncovered or has no assessment data. Official keys are not present; live partner connectivity has not been verified.
+- Payment simulation is implemented for citizen booking/confirmation only. Still not implemented: signed QR/check-in/no-show/strikes, role/agency-scope authorization and staff/admin workflows, automatic closure cancellation/priority, notifications, full home/profile screens, and real STB/tunnel/Registry deployment.
 
 ## Validation handoff — 2026-12-07
 
-- Backend: `python -m pytest -q` — **18 passed**, 1 Starlette/httpx deprecation warning.
-- Integrator: `python -m pytest -q` — **8 passed**, 1 Starlette/httpx deprecation warning.
+- Backend: `python -m pytest -q` — **20 passed**, 1 Starlette/httpx deprecation warning.
+- Integrator: `python -m pytest -q` — **11 passed**, 1 Starlette/httpx deprecation warning.
 - Mobile: `npm.cmd run typecheck` — passed.
-- Mobile: Expo web export — passed in the preceding implementation check; not rerun during this handoff because no mobile source changed afterward.
+- Mobile: Expo web export — passed after adding the sandbox payment route.
 - Compose: `docker compose -f compose.yaml config --quiet` and `docker compose -f compose.integrator.yaml config --quiet` — both passed (configuration validation only).
-- These results do not verify real AERIVA/LocalLoop credentials, production HTTPS, STB runtime, Cloudflare Tunnel, or API Registry. Partner behavior was tested with mocks.
+- `git diff --check` — passed (Git reported line-ending conversion warnings only).
+- These results do not verify real AERIVA/LocalLoop credentials or data, production HTTPS, STB runtime, Cloudflare Tunnel, or API Registry. Partner behavior was tested with mocks.
