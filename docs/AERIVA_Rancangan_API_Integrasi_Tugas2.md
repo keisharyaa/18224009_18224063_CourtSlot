@@ -232,7 +232,7 @@ Status slot adalah `available`, `full`, atau `closed`. `remaining_capacity` beru
 | `LOCALLOOP_API_KEY` | Kunci khusus AERIVA dari LocalLoop |
 | `COURTSLOT_API_KEY` | Kunci khusus AERIVA dari CourtSlot |
 
-URL target digunakan dalam rancangan dan harus sesuai nama yang terdaftar pada API Registry. Jika hostname aktual berbeda, ganti variabel konfigurasi di integrator tanpa mengubah format data aplikasi. Dokumentasi runtime direncanakan tersedia melalui `{BASE_URL}/docs` dan OpenAPI melalui `{BASE_URL}/openapi.json` pada masing-masing layanan setelah tersedia. AERIVA menyediakan `README.pdf` berisi arsitektur, endpoint, cara memperoleh akses dan contoh request untuk pengumpulan Tugas 2.
+URL target digunakan dalam rancangan dan harus sesuai nama yang terdaftar pada API Registry. Jika hostname aktual berbeda, ganti variabel konfigurasi di integrator tanpa mengubah format data aplikasi. Dokumentasi runtime CourtSlot tersedia melalui `{BASE_URL}/api/docs` dan OpenAPI melalui `{BASE_URL}/api/openapi.json`. AERIVA menyediakan `README.pdf` berisi arsitektur, endpoint, cara memperoleh akses dan contoh request untuk pengumpulan Tugas 2.
 
 ## 9. Status implementasi pada 22 November 2026
 

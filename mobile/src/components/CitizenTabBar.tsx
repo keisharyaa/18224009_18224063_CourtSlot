@@ -8,6 +8,7 @@ import { fontFamilies, typography } from '@/theme/typography';
 
 const tabs = [
   { label: 'Jelajah', path: '/facilities', icon: 'home' as const },
+  { label: 'Rencana', path: '/visit-plan', icon: 'map' as const },
   { label: 'Reservasi', path: '/reservations', icon: 'file-text' as const },
   { label: 'Profil', path: '/profile', icon: 'user' as const },
 ] as const;
@@ -21,7 +22,7 @@ export function CitizenTabBar() {
       {tabs.map((tab) => {
         const active = tab.path === '/facilities' ? pathname === '/facilities' : pathname.startsWith(tab.path);
         return (
-          <Pressable key={tab.path} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => router.replace(tab.path)} style={styles.tab}>
+          <Pressable key={tab.path} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => router.replace(tab.path as never)} style={styles.tab}>
             {active ? <View style={styles.activeHalo}><View style={styles.activeIcon}><Feather name={tab.icon} size={22} color={colors.ink} /></View></View> : <Feather name={tab.icon} size={22} color={colors.sky} />}
             <Text style={[styles.label, active ? styles.activeLabel : styles.inactiveLabel]}>{tab.label}</Text>
           </Pressable>

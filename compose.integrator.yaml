@@ -1,0 +1,24 @@
+services:
+  integrator:
+    build: ./integrator
+    ports:
+      - "127.0.0.1:${INTEGRATOR_BIND_PORT:-8100}:8100"
+    environment:
+      INTEGRATION_MODE: ${INTEGRATION_MODE:-mock}
+      COURTSLOT_PARTNER_BASE_URL: ${COURTSLOT_PARTNER_BASE_URL:-}
+      COURTSLOT_PARTNER_API_KEY: ${COURTSLOT_PARTNER_API_KEY:-}
+      AERIVA_BASE_URL: ${AERIVA_BASE_URL:-}
+      AERIVA_API_KEY: ${AERIVA_API_KEY:-}
+      LOCALLOOP_BASE_URL: ${LOCALLOOP_BASE_URL:-}
+      LOCALLOOP_API_KEY: ${LOCALLOOP_API_KEY:-}
+      INTEGRATOR_REQUEST_TIMEOUT_SECONDS: ${INTEGRATOR_REQUEST_TIMEOUT_SECONDS:-10}
+      INTEGRATOR_CACHE_TTL_SECONDS: ${INTEGRATOR_CACHE_TTL_SECONDS:-300}
+      INTEGRATOR_CORS_ORIGINS: ${INTEGRATOR_CORS_ORIGINS:-http://localhost:8081,http://127.0.0.1:8081,http://localhost:19006,http://127.0.0.1:19006}
+    mem_limit: 192m
+    cpus: 0.5
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

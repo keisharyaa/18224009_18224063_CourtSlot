@@ -43,6 +43,7 @@ export default function FacilityDetailScreen() {
               <View style={styles.unitCopy}>
                 <Text style={styles.unitTitle}>{unit.name}</Text>
                 <Text style={styles.body}>Slot {unit.slot_minutes} menit</Text>
+                <Text style={styles.body}>{unit.booking_model === 'CAPACITY_BASED' ? `Berbasis kapasitas · maks. ${unit.capacity} per slot` : 'Satu pemesan per slot'}</Text>
               </View>
               <Feather name="chevron-right" size={20} color={colors.text2} />
             </AppCard>

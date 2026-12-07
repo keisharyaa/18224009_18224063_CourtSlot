@@ -2,7 +2,7 @@
 
 CourtSlot adalah rancangan platform reservasi fasilitas publik kota. Warga dapat melihat ketersediaan dan mengajukan reservasi; petugas mencatat pemesanan dari kanal lain dalam kalender yang sama; instansi mengatur fasilitas, kebijakan, dan penutupan resmi. Proyek ini dibuat untuk tugas besar II3160 Teknologi Sistem Terintegrasi dan II3140 Pengembangan Aplikasi Web & Mobile oleh Keisha Daffa Aryani dan Yumna Fathonah Kautsar.
 
-> Status: backend Tugas 2 tahap 3 dan paket Docker lokal tersedia. Mobile dikerjakan Yumna; deployment STB dan HTTPS publik belum diuji. Kerja sama pemerintah kota tetap skenario perancangan.
+> Status verifikasi: layanan dan deployment lokal perlu diuji pada mesin operator; STB, HTTPS publik, API Registry, serta kredensial partner belum diverifikasi. Fasilitas dan akun pada seed adalah data uji fiktif. Keputusan scope terbaru dan perbedaan dari DDD ada di [docs/ddd-delta.md](docs/ddd-delta.md).
 
 ## Menjalankan backend di Windows
 
@@ -23,15 +23,17 @@ cd D:\CourtSlot-git\backend
 
 Jalankan tes dari `D:\CourtSlot-git\backend` dengan `.\.venv\Scripts\python.exe -m pytest -q`.
 
-Buka `http://127.0.0.1:8000/api/health` dan `http://127.0.0.1:8000/docs`. Database berada di path `COURTSLOT_DB_PATH`; bila variabel tidak diisi, default `backend/data/courtslot.sqlite3` saat dijalankan dari folder `backend`. Seed aman dijalankan ulang dan tidak menimpa baris yang sudah ada.
+Buka `http://127.0.0.1:8000/api/health` dan `http://127.0.0.1:8000/api/docs`. Dokumentasi OpenAPI tersedia di `http://127.0.0.1:8000/api/openapi.json` dan ReDoc di `http://127.0.0.1:8000/api/redoc`. Database berada di path `COURTSLOT_DB_PATH`; bila variabel tidak diisi, default `backend/data/courtslot.sqlite3` saat dijalankan dari folder `backend`. Seed aman dijalankan ulang dan tidak menimpa baris yang sudah ada.
 
-Alternatif Docker lokal dari root: `docker compose up --build -d`, lalu `docker compose exec api python -m app.seed`. Compose memasang volume `courtslot_data` pada `/data`. Docker daemon harus berjalan. Konfigurasi STB belum termasuk tahap ini.
+Akun uji warga yang di-seed (data fiktif lokal): `warga-kapasitas@example.test` / `Demo-CourtSlot-2026!`. Akun ini hanya untuk demonstrasi sesi kapasitas; jangan gunakan di deployment publik. Registrasi warga baru tetap tersedia. Peran petugas/admin/operator/analis belum memiliki akun demo karena otorisasi peran belum diimplementasikan.
 
-Tiga endpoint partner mengikuti [kontrak AERIVA](docs/AERIVA_Rancangan_API_Integrasi_Tugas2.md) serta dua path di [catalog antarkelompok](docs/api_catalog.json). Catatan perbedaan dan keputusan ada di [contract-decisions](docs/contract-decisions.md). Tetapkan `COURTSLOT_AERIVA_API_KEY` dan `COURTSLOT_LOCALLOOP_API_KEY` dengan nilai berbeda melalui environment atau `.env` lokal sebelum memakai endpoint partner. Keduanya wajib dikirim sebagai `X-API-Key`; jangan masukkan key asli ke repo atau aplikasi mobile. Cara partner memperoleh key: hubungi pengelola CourtSlot melalui kanal privat, lalu key dibuat dan disampaikan khusus per mitra.
+Compose utama menyiapkan Core, gateway Nginx, dan Cloudflare Tunnel (khusus deployment STB); integrator sengaja dipisahkan ke `compose.integrator.yaml` agar tidak berjalan di STB. Untuk lokal tanpa tunnel, jalankan Core langsung dengan langkah Python di atas. Sebelum menjalankan Compose, isi hanya variabel environment yang diperlukan dari `.env.example`; jangan menaruh nilai rahasia di repo. `docker compose config --quiet` memvalidasi format tetapi tidak membuktikan konektivitas maupun deployment.
 
-API internal untuk mobile, contoh request/response, bearer token, error, dan data uji didokumentasikan di [mobile-api-draft.md](docs/mobile-api-draft.md). Backend memakai satu service FastAPI dengan SQLite v2 pada volume Docker; transaksi `BEGIN IMMEDIATE` dan index unik parsial menjaga booking eksklusif. Alur yang bekerja: register → login → katalog/detail → slot → booking → reservasi saya → batal. `CAPACITY_BASED`, kuota, check-in, no-show, reschedule, dan workflow petugas/admin masih rancangan proposal.
+Tiga endpoint partner mengikuti [kontrak AERIVA](docs/AERIVA_Rancangan_API_Integrasi_Tugas2.md) serta dua path di [catalog antarkelompok](docs/api_catalog.json). Catatan perbedaan dan keputusan ada di [contract-decisions](docs/contract-decisions.md). Tetapkan `COURTSLOT_AERIVA_API_KEY` dan `COURTSLOT_LOCALLOOP_API_KEY` dengan nilai berbeda; Integrator memakai `COURTSLOT_PARTNER_API_KEY` yang terpisah dan dapat dicabut. Kunci dikirim melalui `X-API-Key`; jangan masukkan nilai rahasia ke repo atau aplikasi mobile. Cara partner memperoleh key: hubungi pengelola CourtSlot melalui kanal privat, lalu key dibuat dan disampaikan khusus per mitra.
 
-Compose lokal membatasi API pada 0,75 CPU dan 256 MB memori, memasang volume persisten, serta mengikat port host loopback yang dapat diubah dengan `COURTSLOT_BIND_PORT`. Persiapan STB dan rollback ada di [deployment-stb.md](docs/deployment-stb.md); bahan PDF pengumpulan yang masih menunggu bukti ada di [README-draft.md](docs/submission/README-draft.md). Port 80, aaPanel, dan tunnel belum disentuh.
+API Core dan Integrator terdokumentasikan di [docs/api-contract.md](docs/api-contract.md), [docs/mobile-api-draft.md](docs/mobile-api-draft.md), dan [panduan Integrator](docs/visit-planning-local-ops.md). Tiga endpoint partner bersifat tetap; keputusan type dan key mitra dicatat di [docs/contract-decisions.md](docs/contract-decisions.md). Integrator hanya menyajikan data CourtSlot, AERIVA, dan LocalLoop; booking dilakukan langsung oleh mobile ke Core API dengan JWT. Status tiap fase yang benar-benar terimplementasi perlu dibandingkan dengan source/tests; daftar fitur yang belum diimplementasikan tidak boleh dipresentasikan sebagai siap.
+
+Compose STB memiliki `core-service`, `gateway`, dan `tunnel`, masing-masing dengan batas CPU/memori dan restart policy. Nginx membatasi endpoint partner pada 60 request/menit/API key; integrator berjalan terpisah melalui `docker compose -f compose.integrator.yaml ...` di host di luar STB. Detail healthcheck, backup SQLite, domain, Registry, dan langkah manual tersedia di [docs/deployment-stb.md](docs/deployment-stb.md). File Compose hanya diverifikasi sintaksnya; STB dan tunnel belum dijalankan atau diubah.
 
 Contoh dari PowerShell, setelah key disetel pada environment lokal:
 
@@ -48,10 +50,11 @@ Invoke-RestMethod -Headers $headers 'http://127.0.0.1:8000/api/public/facilities
 - **Nilai inti:** satu sumber ketersediaan fasilitas, tanpa pemesanan ganda atau kapasitas berlebih, dengan kebijakan akses warga yang dapat ditelusuri.
 - **Unit pesan:** bagian fasilitas yang dapat dipesan, misalnya satu lapangan atau area kursi baca. Satu fasilitas dapat memiliki beberapa unit.
 - **Dua model pemesanan:** `EXCLUSIVE_SLOT` untuk satu pemesan per slot dan `CAPACITY_BASED` untuk beberapa pemesan sampai kapasitas terpenuhi.
-- **Batas pilot:** satu kota dengan data uji untuk lapangan, perpustakaan, dan taman. Implementasi penuh dimulai dari slot eksklusif, lalu satu unit berbasis kapasitas (kursi baca).
-- **Di luar MVP:** pembayaran/retribusi, persetujuan acara besar, seluruh fasilitas dalam kota, dan integrasi resmi pemerintah.
+- **Batas pilot:** satu Kota Pilot dengan data uji untuk beberapa instansi dan kategori fasilitas. Nilai instansi, fasilitas, lokasi, tarif, akun, dan kebijakan pada seed bukan data resmi.
+- **Pembayaran:** hanya simulasi pencatatan status kanal resmi; tidak ada uang yang diproses oleh CourtSlot.
+- **Rencana Kunjungan:** hanya AERIVA dan LocalLoop; informasi cuaca/acara bersifat saran, tidak mengubah booking.
 
-Dalam skenario bisnis, pemerintah kota adalah pembayar layanan platform dan warga tidak dikenai biaya aplikasi. Tarif fasilitas hanya ditampilkan sesuai kebijakan instansi; pembayaran dilakukan di kanal resmi di luar CourtSlot. Angka biaya dan margin dalam dokumen tugas adalah hipotesis untuk analisis, bukan harga produk yang sudah divalidasi.
+Dalam skenario bisnis, pemerintah kota adalah pembayar layanan platform dan warga tidak dikenai biaya aplikasi. Tarif fasilitas ditetapkan instansi. Mode pembayaran hanya simulasi status: CourtSlot tidak menerima, menyimpan, atau memindahkan dana dan tidak mengambil komisi. Angka biaya dan margin dalam dokumen tugas adalah hipotesis, bukan harga tervalidasi.
 
 ## Model domain (DDD)
 
@@ -60,11 +63,11 @@ Dalam skenario bisnis, pemerintah kota adalah pembayar layanan platform dan warg
 | Core | Reservasi dan Akses | Menghitung ketersediaan, menegakkan kapasitas dan kuota, serta mengubah status reservasi secara atomik. |
 | Supporting | Katalog Fasilitas | Memiliki data instansi, fasilitas, unit pesan, jam operasional, kebijakan, dan tarif. |
 | Supporting | Pemeliharaan dan Penutupan | Menerbitkan penutupan resmi yang memblokir slot dan memengaruhi reservasi terkait. |
-| Supporting | Rencana Kunjungan | Menggabungkan informasi slot, prakiraan cuaca, dan kondisi akses dari mitra untuk membantu keputusan warga; ditempatkan di luar STB. |
+| Supporting | Rencana Kunjungan | Menggabungkan slot CourtSlot, assessment/rekomendasi AERIVA, dan acara LocalLoop; read-only dan berada di luar STB. |
 | Supporting | Pelaporan | Mengolah riwayat pemanfaatan tanpa mengambil alih keputusan reservasi. |
 | Generic | Identitas, notifikasi, audit | Mengelola peran, menyampaikan perubahan status, dan menyimpan jejak perubahan. |
 
-**Batas kewenangan:** hanya konteks Reservasi dan Akses yang boleh memutuskan apakah pemesanan sah. Katalog memiliki definisi unit dan kebijakan; Penutupan mengumumkan keputusan instansi; Rencana Kunjungan hanya membaca dan memberi peringatan. Prakiraan cuaca atau laporan akses tidak membatalkan reservasi otomatis. Bounded context adalah batas model, bukan keharusan membuat satu microservice per konteks: modul-modul internal dapat berada dalam satu Core API di STB.
+**Batas kewenangan:** hanya konteks Reservasi dan Akses yang boleh memutuskan apakah pemesanan sah. Katalog memiliki definisi unit dan kebijakan; Penutupan mengumumkan keputusan instansi; Rencana Kunjungan hanya membaca dan memberi peringatan. Informasi lingkungan AERIVA atau acara LocalLoop tidak membatalkan reservasi otomatis. Bounded context adalah batas model, bukan keharusan membuat satu microservice per konteks: modul-modul internal dapat berada dalam satu Core API di STB.
 
 Istilah utama: `Facility` (lokasi publik), `BookableUnit` (bagian yang dipesan), `TimeSlot` (rentang waktu pada unit), `Reservation` (hak pakai pemesan), `FacilityClosure` (penutupan resmi), dan `BookerStanding` (kuota serta catatan ketidakhadiran).
 
@@ -73,7 +76,7 @@ Istilah utama: `Facility` (lokasi publik), `BookableUnit` (bagian yang dipesan),
 1. Satu slot `EXCLUSIVE_SLOT` tidak boleh mempunyai lebih dari satu reservasi aktif; jumlah peserta aktif pada sesi `CAPACITY_BASED` tidak boleh melampaui kapasitas.
 2. Reservasi hanya dibuat dalam jam operasional, jendela pemesanan, dan kuota pengguna yang ditetapkan kebijakan unit. Pesanan yang dicatat petugas tetap memakai pemeriksaan yang sama.
 3. Pemindahan jadwal memeriksa slot tujuan dalam transaksi yang sama; jika gagal, reservasi lama tetap berlaku.
-4. Penutupan resmi memblokir slot dan membatalkan reservasi terdampak dengan alasan yang tercatat. Peringatan cuaca dan kondisi akses tidak mengubah status reservasi.
+4. Penutupan resmi memblokir slot dan membatalkan reservasi terdampak dengan alasan yang tercatat. Informasi lingkungan dan kegiatan publik tidak mengubah status reservasi.
 5. Perubahan status dan koreksi kehadiran dicatat bersama aktor, waktu, dan alasan. API baca untuk kelompok lain tidak membocorkan identitas pemesan.
 
 Parameter awal rancangan, seperti jendela H-14, kuota dua reservasi per kategori per pekan, dan tenggang check-in 15 menit, adalah *default* yang dapat dikonfigurasi per unit. Jangan mengunci angka tersebut dalam logika aplikasi.
@@ -87,14 +90,14 @@ flowchart LR
     Core --> DB["SQLite\nvolume persisten"]
     Mobile --> Visit["Rencana Kunjungan\ndi luar STB"]
     Visit --> Core
-    Visit --> Partners["AERIVA + mitra kedua\n+ prakiraan publik"]
+    Visit --> Partners["AERIVA + LocalLoop"]
 ```
 
 - **Core API:** satu service FastAPI dalam Docker di STB. Modul internal mengikuti bounded context; transaksi database menjaga konflik slot dan kapasitas saat ada permintaan bersamaan.
 - **Data:** SQLite dengan volume persisten untuk pilot. Kelayakan image Docker, memori STB, dan ketahanan data setelah kontainer dibuat ulang perlu diuji sebelum memilih konfigurasi final. Jika skala atau pola tulis meningkat, evaluasi PostgreSQL.
 - **Akses:** gateway Nginx dan Cloudflare Tunnel adalah usulan untuk HTTPS publik; konfigurasi, domain, dan kontrol akses belum ditetapkan di baseline ini. Jangan menaruh kredensial, token tunnel, atau data warga asli di repo.
 - **Mobile:** React Native dan Expo dengan tampilan berdasarkan peran. Aplikasi memanggil Core API untuk katalog dan reservasi.
-- **Integrasi:** Rencana Kunjungan berada di luar STB; memakai API baca CourtSlot, kontrak AERIVA, kandidat mitra kedua dari API Registry, dan prakiraan publik. Adapter menerjemahkan data mitra; kegagalan salah satu sumber menampilkan status tidak tersedia dan tidak menghalangi pemesanan.
+- **Integrasi:** Rencana Kunjungan berada di luar STB; memakai API baca CourtSlot, AERIVA, dan LocalLoop. Integrator tidak menerima JWT/identitas dan tidak memiliki operasi booking. Kegagalan sumber ditampilkan per sumber dan tidak menghalangi pemesanan Core.
 
 Untuk Tugas 2, tiga path dan bentuk respons endpoint partner sudah ditetapkan dalam kontrak AERIVA. Endpoint internal untuk aplikasi mobile dirancang terpisah. Pemilik data reservasi tetap CourtSlot.
 
@@ -104,7 +107,7 @@ Untuk Tugas 2, tiga path dan bentuk respons endpoint partner sudah ditetapkan da
 2. Tetapkan kontrak API dan model data untuk fasilitas, unit, slot, reservasi, dan penutupan. Putuskan perilaku ketika dua permintaan masuk bersamaan.
 3. Bangun Core API dan uji aturan konflik slot, kapasitas, kuota, pemindahan, serta penutupan. Pastikan data tetap ada sesudah kontainer dibuat ulang.
 4. Bangun alur mobile warga dan tampilan petugas/admin yang diperlukan untuk demo.
-5. Integrasikan Rencana Kunjungan setelah kontrak AERIVA dan kelompok kedua tersedia; tampilkan kegagalan sumber secara eksplisit.
+5. Integrasikan Rencana Kunjungan hanya dengan kontrak AERIVA dan LocalLoop yang ditemukan; jika kontrak/URL real tidak terkonfirmasi, gunakan mock berlabel dan laporkan kekurangannya.
 6. Uji end-to-end melalui HTTPS di STB: warga memesan, permintaan bentrok ditolak, petugas check-in, admin menutup unit, dan reservasi terdampak berubah sesuai aturan.
 
 Desain: [Figma Y2K](https://www.figma.com/design/0BHK9h77LUCvGAzNkvDngJ/Y2K?node-id=0-1). Acuan domain dan model bisnis: *Perancangan Layanan Inti CourtSlot untuk Reservasi Fasilitas Publik Kota Berbasis Domain-Driven Design* (dokumen tugas kelompok). Detail visual Figma perlu dicocokkan kembali sebelum implementasi layar.

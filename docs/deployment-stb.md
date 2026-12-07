@@ -1,12 +1,74 @@
-# Checklist deployment STB — belum dijalankan
+# Runbook deployment STB — CourtSlot Core
 
-Asisten STB perlu memastikan arsitektur CPU, RAM, Docker/Compose, port host yang tersedia, gateway aaPanel yang sudah ada, routing tunnel, domain yang benar, dan izin akses. `courtslot.stei.fun` masih target kontrak, belum diverifikasi. Contoh Nginx di `deploy/nginx/courtslot.conf.example` hanya template loopback; jangan memasangnya pada port 80 tanpa pemetaan gateway yang disepakati.
+## Batas deployment
 
-1. Salin source yang sudah direview ke STB. Buat `.env` lokal dari `.env.example`, isi key AERIVA dan LocalLoop yang berbeda serta token secret acak minimal 32 karakter melalui kanal privat. Jangan commit `.env`.
-2. Pilih `COURTSLOT_BIND_PORT` yang kosong di host; default 8000 hanya mengikat `127.0.0.1`. Periksa konflik port dan sesuaikan upstream gateway. Tidak ada token tunnel atau kredensial STB di Compose.
-3. Jalankan `docker compose config`, `docker compose build`, `docker compose up -d`, lalu `docker compose exec -T api python -m app.seed`. Lihat `docker compose ps` dan `docker compose logs --tail=100 api`.
-4. Di STB, uji `curl -i http://127.0.0.1:<port>/api/health` dan `curl -i http://127.0.0.1:<port>/docs`. Dengan key privat: `curl -i -H 'X-API-Key: <key>' 'http://127.0.0.1:<port>/api/public/facilities'`, detail `/api/public/facilities/fac-bandung-lapangan`, serta availability dengan `start`/`end` berzona dan URL encoded.
-5. Setelah gateway/tunnel dikonfigurasi asisten, ulangi smoke test melalui hostname HTTPS dari jaringan luar, cek sertifikat, OpenAPI, key salah 401, dan bahwa respons tidak memuat identitas warga. Barulah perbarui API Registry.
-6. Uji persistence: catat jumlah fasilitas/reservasi, jalankan `docker compose up --build --force-recreate -d` tanpa `down -v`, lalu bandingkan data. Jangan menjalankan `docker compose down -v` karena menghapus volume.
+Compose utama hanya berisi tiga service: `core-service`, `gateway` (Nginx), dan `tunnel` (Cloudflare). Integrator **tidak** dijalankan pada STB; deploy di server/laptop terpisah dengan `compose.integrator.yaml`. Mobile/Expo tidak dibangun atau dijalankan di STB. SQLite hanya berada pada volume persisten Core, tidak ada port database yang dipublikasikan.
 
-Rollback aplikasi: lihat nama image aktual dengan `docker compose images` karena nama mengikuti direktori proyek. Sebelum build baru, jalankan `docker image tag <IMAGE_AKTUAL>:latest <IMAGE_AKTUAL>:rollback`. Jika image baru perlu dibatalkan, jalankan `docker image tag <IMAGE_AKTUAL>:rollback <IMAGE_AKTUAL>:latest` lalu `docker compose up -d --no-build --force-recreate`; jangan jalankan `down -v`. Pastikan image lama kompatibel dengan skema database yang sudah termigrasi; versi aplikasi tahap 2 tidak dapat membuka skema v2. Migrasi v2 menambah tabel dan tidak mempunyai rollback skema otomatis. Ambil backup SQLite yang konsisten sebelum upgrade produksi, lalu pulihkan hanya dengan persetujuan pemilik data bila rollback data diperlukan.
+File Compose dan Nginx adalah konfigurasi yang harus diverifikasi operator sebelum deployment. Tidak ada perubahan live yang dilakukan oleh dokumen ini. Tunnel memerlukan pemetaan hostname/origin yang sudah dibuat di Cloudflare Dashboard.
+
+## Persiapan manusia (kanal privat)
+
+1. Pesan/konfirmasi nama dan URL service di API Registry, termasuk pemilik dan kontak operasional.
+2. Buat Cloudflare Tunnel dan route hostname HTTPS menuju service `gateway:80`; salin token hanya ke environment lokal/STB, jangan ke repo atau chat.
+3. Minta key CourtSlot yang terpisah untuk AERIVA dan LocalLoop. Simpan pada environment Core; buat key tambahan `COURTSLOT_PARTNER_API_KEY` khusus Integrator dan pasangkan sebagai `COURTSLOT_PARTNER_API_KEY` pada host Integrator. Semua key dapat dicabut dengan mengganti nilainya dan restart service terkait.
+4. Pastikan URL dasar/key resmi AERIVA dan LocalLoop diperoleh dari pemilik melalui kanal privat. URL contoh kontrak adalah target rancangan, bukan endpoint yang telah diverifikasi.
+5. Buat nilai `COURTSLOT_TOKEN_SECRET` acak minimal 32 karakter. Isi variabel yang diperlukan pada environment deployment berdasarkan `.env.example`; jangan menyalin nilai rahasia ke dokumentasi.
+
+## Validasi dan start
+
+Dari root repository, validasi tanpa menampilkan konfigurasi penuh:
+
+```powershell
+docker compose config --quiet
+docker compose -f compose.integrator.yaml config --quiet
+```
+
+Jalankan hanya setelah review konfigurasi dan backup data:
+
+```powershell
+docker compose up --build -d
+docker compose ps
+```
+
+Pastikan health Core dari host:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/api/health
+```
+
+Setelah route tunnel dan TLS dikonfigurasi manusia, verifikasi dari jaringan eksternal:
+
+```powershell
+curl.exe -fsS https://<nama>.stei.fun/api/health
+```
+
+Jangan mengisi `<nama>` sebelum hostname Registry/tunnel benar-benar ditetapkan. Uji `/api/docs` dan endpoint publik dengan key uji yang tidak dicetak ke log. Compose syntax valid bukan bukti tunnel/TLS/Registry/partner berhasil.
+
+## Gateway, rate limit, dan akses
+
+Nginx meneruskan request ke Core dan menerapkan limit sekitar 60 request/menit per nilai `X-API-Key` pada `/api/public/`. Aplikasi Core juga membatasi key per proses. Bila memakai beberapa worker/replica, rate limiting aplikasi saat ini tidak dibagi bersama; gateway tetap menjadi batas ingress. Key hilang/tidak valid ditolak Core dengan 401 (atau 503 bila key server belum dikonfigurasi). Jangan buka port SQLite atau API port selain jalur loopback/gateway yang disetujui.
+
+## Data dan backup SQLite
+
+Volume `courtslot_data` menyimpan `/data/courtslot.sqlite3`. Sebelum update schema, lakukan backup SQLite dengan Online Backup API setelah memastikan nama file backup baru dan ruang penyimpanan cukup:
+
+```powershell
+docker compose exec -T core-service python -c "import sqlite3; source=sqlite3.connect('/data/courtslot.sqlite3'); target=sqlite3.connect('/data/courtslot-backup-YYYYMMDD.sqlite3'); source.backup(target); target.close(); source.close()"
+docker compose exec -T core-service python -c "import sqlite3; db=sqlite3.connect('/data/courtslot-backup-YYYYMMDD.sqlite3'); print(db.execute('PRAGMA quick_check').fetchone()[0]); db.close()"
+```
+
+Hasil `quick_check` harus `ok`. Simpan salinan backup terpisah dari volume sebelum migrasi. Jangan menyalin file SQLite aktif memakai file copy biasa. Migrasi harus diuji pada salinan berisi data lama; jangan menghapus volume sebagai langkah rollback.
+
+## Integrator di luar STB
+
+Pada host terpisah, gunakan `compose.integrator.yaml` dan konfigurasi `integrator/.env.example` sebagai daftar nama variabel. Atur `INTEGRATION_MODE=mock` untuk fixture lokal atau `real` dengan URL/key dari pemilik layanan. `COURTSLOT_PARTNER_BASE_URL`, `COURTSLOT_PARTNER_API_KEY`, `AERIVA_BASE_URL`, `AERIVA_API_KEY`, `LOCALLOOP_BASE_URL`, dan `LOCALLOOP_API_KEY` hanya tersedia di host Integrator. Integrator menerima parameter non-identitas; ia tidak menerima JWT/identitas warga dan tidak memiliki hak booking.
+
+Integrasi `real` tidak boleh disebut berhasil sebelum request nyata dilakukan dengan key resmi dan responsnya diverifikasi. Mode mock tidak membutuhkan kredensial partner. Bukti uji/log hanya mencatat nama sumber, status, durasi, dan waktu; jangan log key, token, atau data warga.
+
+## Belum diverifikasi
+
+- Registry, hostname publik, DNS/TLS, tunnel, firewall STB, dan pemulihan backup.
+- Nilai kredensial resmi AERIVA/LocalLoop maupun koneksi partner real.
+- Penempatan integrator di luar STB dan mode real.
+
+Catat hasil manual dengan timestamp dan pemilik tindakan; jangan menyimpulkan deployment sukses hanya dari `docker compose config --quiet`.

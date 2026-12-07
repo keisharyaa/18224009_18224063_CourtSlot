@@ -1,5 +1,5 @@
 services:
-  api:
+  core-service:
     build: ./backend
     ports:
       - "127.0.0.1:${COURTSLOT_BIND_PORT:-8000}:8000"
@@ -7,6 +7,7 @@ services:
       COURTSLOT_DB_PATH: /data/courtslot.sqlite3
       COURTSLOT_AERIVA_API_KEY: ${COURTSLOT_AERIVA_API_KEY:-}
       COURTSLOT_LOCALLOOP_API_KEY: ${COURTSLOT_LOCALLOOP_API_KEY:-}
+      COURTSLOT_PARTNER_API_KEY: ${COURTSLOT_PARTNER_API_KEY:-}
       COURTSLOT_TOKEN_SECRET: ${COURTSLOT_TOKEN_SECRET:-}
     mem_limit: 256m
     cpus: 0.75
@@ -18,6 +19,28 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+  gateway:
+    build: ./deploy/nginx
+    ports:
+      - "127.0.0.1:${COURTSLOT_GATEWAY_PORT:-8081}:80"
+    depends_on:
+      core-service:
+        condition: service_healthy
+    mem_limit: 64m
+    cpus: 0.25
+    restart: unless-stopped
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.1.1
+    command: ["tunnel", "--no-autoupdate", "run", "--token", "${CLOUDFLARE_TUNNEL_TOKEN:-}"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - gateway
+    mem_limit: 96m
+    cpus: 0.25
+    restart: unless-stopped
 
 volumes:
   courtslot_data:

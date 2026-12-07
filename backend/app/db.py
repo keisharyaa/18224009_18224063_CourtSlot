@@ -5,7 +5,7 @@ from pathlib import Path
 from .config import database_path
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 4
 
 
 @contextmanager
@@ -87,3 +87,125 @@ def initialize(path: Path | None = None) -> None:
                 PRAGMA user_version = 2;
                 COMMIT;
             """)
+            version = 2
+        if version == 2:
+            db.execute("PRAGMA foreign_keys = OFF")
+            db.executescript("""
+                BEGIN IMMEDIATE;
+                CREATE TABLE bookable_units_v3 (
+                    id TEXT PRIMARY KEY,
+                    facility_id TEXT NOT NULL REFERENCES facilities(id),
+                    name TEXT NOT NULL,
+                    booking_model TEXT NOT NULL CHECK (booking_model IN ('EXCLUSIVE_SLOT','CAPACITY_BASED')),
+                    slot_minutes INTEGER NOT NULL CHECK (slot_minutes > 0),
+                    capacity INTEGER NOT NULL CHECK (capacity > 0),
+                    opens_at TEXT NOT NULL,
+                    closes_at TEXT NOT NULL,
+                    timezone TEXT NOT NULL,
+                    CHECK (opens_at < closes_at),
+                    CHECK (booking_model != 'EXCLUSIVE_SLOT' OR capacity = 1)
+                );
+                INSERT INTO bookable_units_v3
+                    (id,facility_id,name,booking_model,slot_minutes,capacity,opens_at,closes_at,timezone)
+                    SELECT id,facility_id,name,booking_model,slot_minutes,capacity,opens_at,closes_at,timezone
+                    FROM bookable_units;
+                DROP TABLE bookable_units;
+                ALTER TABLE bookable_units_v3 RENAME TO bookable_units;
+                CREATE INDEX idx_units_facility ON bookable_units(facility_id);
+                DROP INDEX IF EXISTS one_active_reservation_per_slot;
+                CREATE INDEX reservations_slot_status ON reservations(unit_id,start_utc,status);
+                CREATE TABLE unit_booking_policies (
+                    unit_id TEXT PRIMARY KEY REFERENCES bookable_units(id) ON DELETE CASCADE,
+                    max_advance_days INTEGER CHECK (max_advance_days IS NULL OR max_advance_days >= 0),
+                    max_active_per_week INTEGER CHECK (max_active_per_week IS NULL OR max_active_per_week > 0)
+                );
+                CREATE TABLE unit_booking_holidays (
+                    unit_id TEXT NOT NULL REFERENCES bookable_units(id) ON DELETE CASCADE,
+                    holiday_date TEXT NOT NULL,
+                    reason TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (unit_id, holiday_date)
+                );
+                CREATE TABLE audit_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    actor_id TEXT,
+                    event_type TEXT NOT NULL,
+                    entity_type TEXT NOT NULL,
+                    entity_id TEXT NOT NULL,
+                    details_json TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL
+                );
+                CREATE INDEX audit_events_entity ON audit_events(entity_type,entity_id,id);
+                PRAGMA user_version = 3;
+                COMMIT;
+            """)
+            db.execute("PRAGMA foreign_keys = ON")
+            violations = db.execute("PRAGMA foreign_key_check").fetchall()
+            if violations:
+                raise RuntimeError("Database migration produced foreign-key violations")
+            version = 3
+        if version == 3:
+            db.executescript("""
+                BEGIN IMMEDIATE;
+                ALTER TABLE facilities ADD COLUMN agency TEXT NOT NULL DEFAULT 'Instansi Kota Pilot';
+                ALTER TABLE facilities ADD COLUMN district TEXT NOT NULL DEFAULT '';
+                ALTER TABLE facilities ADD COLUMN contact TEXT NOT NULL DEFAULT '';
+                ALTER TABLE facilities ADD COLUMN description TEXT NOT NULL DEFAULT '';
+                ALTER TABLE facilities ADD COLUMN image_url TEXT NOT NULL DEFAULT '';
+                ALTER TABLE facilities ADD COLUMN operating_hours_json TEXT NOT NULL DEFAULT '{}';
+
+                ALTER TABLE bookable_units ADD COLUMN description TEXT NOT NULL DEFAULT '';
+                ALTER TABLE bookable_units ADD COLUMN max_participants INTEGER NOT NULL DEFAULT 1 CHECK (max_participants > 0);
+                ALTER TABLE bookable_units ADD COLUMN max_slots_per_reservation INTEGER NOT NULL DEFAULT 1 CHECK (max_slots_per_reservation > 0);
+                ALTER TABLE bookable_units ADD COLUMN max_duration_minutes INTEGER NOT NULL DEFAULT 60 CHECK (max_duration_minutes > 0);
+                ALTER TABLE bookable_units ADD COLUMN quota_category TEXT CHECK (quota_category IS NULL OR quota_category IN ('OLAHRAGA','TAMAN_GEDUNG','RUANG_BACA'));
+                ALTER TABLE bookable_units ADD COLUMN fee_amount INTEGER NOT NULL DEFAULT 0 CHECK (fee_amount >= 0);
+                ALTER TABLE bookable_units ADD COLUMN fee_basis TEXT NOT NULL DEFAULT 'FREE' CHECK (fee_basis IN ('FREE','PER_SLOT','PER_PERSON'));
+                ALTER TABLE bookable_units ADD COLUMN fee_exemption_label TEXT;
+
+                ALTER TABLE unit_booking_policies ADD COLUMN min_start_minutes INTEGER NOT NULL DEFAULT 0 CHECK (min_start_minutes >= 0);
+                ALTER TABLE unit_booking_policies ADD COLUMN max_reschedules INTEGER NOT NULL DEFAULT 2 CHECK (max_reschedules >= 0);
+                ALTER TABLE unit_booking_policies ADD COLUMN cancellation_free_minutes INTEGER NOT NULL DEFAULT 120 CHECK (cancellation_free_minutes >= 0);
+
+                ALTER TABLE reservations ADD COLUMN slot_count INTEGER NOT NULL DEFAULT 1 CHECK (slot_count > 0);
+                ALTER TABLE reservations ADD COLUMN party_size INTEGER NOT NULL DEFAULT 1 CHECK (party_size > 0);
+                ALTER TABLE reservations ADD COLUMN source TEXT NOT NULL DEFAULT 'APP' CHECK (source IN ('APP','STAFF'));
+                ALTER TABLE reservations ADD COLUMN reschedule_count INTEGER NOT NULL DEFAULT 0 CHECK (reschedule_count >= 0);
+                ALTER TABLE reservations ADD COLUMN cancel_reason TEXT;
+
+                CREATE TABLE reservation_items (
+                    id TEXT PRIMARY KEY,
+                    reservation_id TEXT NOT NULL REFERENCES reservations(id),
+                    unit_id TEXT NOT NULL REFERENCES bookable_units(id),
+                    start_utc TEXT NOT NULL,
+                    end_utc TEXT NOT NULL,
+                    party_size INTEGER NOT NULL CHECK (party_size > 0),
+                    exclusive_slot_key TEXT
+                );
+                INSERT INTO reservation_items (id,reservation_id,unit_id,start_utc,end_utc,party_size,exclusive_slot_key)
+                    SELECT 'item-' || r.id,r.id,r.unit_id,r.start_utc,r.end_utc,r.party_size,
+                           CASE WHEN r.status='CONFIRMED' AND u.booking_model='EXCLUSIVE_SLOT' THEN r.unit_id || ':' || r.start_utc ELSE NULL END
+                    FROM reservations r JOIN bookable_units u ON u.id=r.unit_id;
+                CREATE INDEX reservation_items_slot ON reservation_items(unit_id,start_utc,reservation_id);
+                CREATE UNIQUE INDEX one_exclusive_item_per_slot ON reservation_items(exclusive_slot_key) WHERE exclusive_slot_key IS NOT NULL;
+
+                CREATE TABLE unit_closures (
+                    id TEXT PRIMARY KEY,
+                    unit_id TEXT NOT NULL REFERENCES bookable_units(id) ON DELETE CASCADE,
+                    closure_date TEXT NOT NULL,
+                    starts_at TEXT,
+                    ends_at TEXT,
+                    reason TEXT NOT NULL,
+                    CHECK ((starts_at IS NULL AND ends_at IS NULL) OR (starts_at < ends_at))
+                );
+                CREATE INDEX unit_closures_date ON unit_closures(unit_id,closure_date);
+
+                CREATE TRIGGER audit_events_no_update BEFORE UPDATE ON audit_events
+                    BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END;
+                CREATE TRIGGER audit_events_no_delete BEFORE DELETE ON audit_events
+                    BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END;
+                PRAGMA user_version = 4;
+                COMMIT;
+            """)
+            violations = db.execute("PRAGMA foreign_key_check").fetchall()
+            if violations:
+                raise RuntimeError("Database migration produced foreign-key violations")

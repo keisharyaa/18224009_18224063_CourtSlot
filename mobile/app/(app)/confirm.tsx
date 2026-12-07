@@ -25,17 +25,25 @@ function formatTime(iso: string) {
 }
 
 export default function BookingConfirmationScreen() {
-  const { facilityId, unitId, start } = useLocalSearchParams<{ facilityId: string; unitId: string; start: string }>();
+  const { facilityId, unitId, start, slot_count, party_size } = useLocalSearchParams<{ facilityId: string; unitId: string; start: string; slot_count?: string; party_size?: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [conflictVisible, setConflictVisible] = useState(false);
   const [error, setError] = useState('');
   const facilityQuery = useFacility(facilityId);
   const date = start?.slice(0, 10) ?? '';
+  const slotCount = Math.max(1, Number(slot_count ?? 1));
+  const partySize = Math.max(1, Number(party_size ?? 1));
   const slotsQuery = useUnitSlots(unitId, date);
   const booking = useCreateReservation();
   const unit = facilityQuery.data?.units.find((item) => item.id === unitId);
-  const slot = useMemo(() => slotsQuery.data?.find((item) => item.start === start), [slotsQuery.data, start]);
+  const selectedSlots = useMemo(() => {
+    const items = slotsQuery.data ?? [];
+    const first = items.findIndex((item) => item.start === start);
+    return first < 0 ? [] : items.slice(first, first + slotCount);
+  }, [slotsQuery.data, start, slotCount]);
+  const slot = selectedSlots[0];
+  const lastSlot = selectedSlots[selectedSlots.length - 1];
 
   const confirm = async () => {
     setError('');
@@ -44,13 +52,15 @@ export default function BookingConfirmationScreen() {
       setError(getApiErrorMessage(live.error, 'Ketersediaan slot tidak dapat diperiksa.'));
       return;
     }
-    const current = live.data?.find((item) => item.start === start);
-    if (!current || current.status !== 'available' || new Date(current.start).getTime() <= Date.now() || facilityQuery.data?.status !== 'open') {
+    const items = live.data ?? [];
+    const first = items.findIndex((item) => item.start === start);
+    const range = first < 0 ? [] : items.slice(first, first + slotCount);
+    if (range.length !== slotCount || range.some((item) => item.status !== 'available' || item.bookable === false || new Date(item.start).getTime() <= Date.now()) || facilityQuery.data?.status !== 'open') {
       setConflictVisible(true);
       return;
     }
     try {
-      await booking.mutateAsync({ unit_id: unitId, start });
+      await booking.mutateAsync({ unit_id: unitId, start, slot_count: slotCount, party_size: partySize });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: facilityKeys.slots(unitId, date) }),
         queryClient.invalidateQueries({ queryKey: reservationKeys.mine }),
@@ -64,7 +74,7 @@ export default function BookingConfirmationScreen() {
   };
 
   if (facilityQuery.isLoading || slotsQuery.isLoading) return <View style={styles.page}><LoadingView title="Menyiapkan konfirmasi…" /></View>;
-  if (facilityQuery.isError || !facilityQuery.data || slotsQuery.isError || !unit || !slot) return <View style={styles.page}><AppHeader title="Konfirmasi" onBack={() => router.back()} /><View style={styles.state}><ErrorView title="Pilihan slot tidak tersedia" description="Kembali ke jadwal dan pilih slot yang tersedia." onRetry={() => { void Promise.all([facilityQuery.refetch(), slotsQuery.refetch()]); }} /></View></View>;
+  if (facilityQuery.isError || !facilityQuery.data || slotsQuery.isError || !unit || !slot || !lastSlot || selectedSlots.length !== slotCount) return <View style={styles.page}><AppHeader title="Konfirmasi" onBack={() => router.back()} /><View style={styles.state}><ErrorView title="Pilihan slot tidak tersedia" description="Kembali ke jadwal dan pilih slot yang tersedia." onRetry={() => { void Promise.all([facilityQuery.refetch(), slotsQuery.refetch()]); }} /></View></View>;
 
   return (
     <View style={styles.page}>
@@ -80,14 +90,16 @@ export default function BookingConfirmationScreen() {
         <AppCard style={styles.summary}>
           <Text style={styles.section}>Jadwal reservasi</Text>
           <View style={styles.line}><Text style={styles.label}>Tanggal</Text><Text style={styles.value}>{formatDate(slot.start)}</Text></View>
-          <View style={styles.line}><Text style={styles.label}>Waktu</Text><Text style={styles.value}>{formatTime(slot.start)}–{formatTime(slot.end)}</Text></View>
-          <View style={styles.line}><Text style={styles.label}>Unit</Text><Text style={styles.value}>{unit.name}</Text></View>
+          <View style={styles.line}><Text style={styles.label}>Waktu</Text><Text style={styles.value}>{formatTime(slot.start)}–{formatTime(lastSlot.end)}</Text></View>
+          <View style={styles.line}><Text style={styles.label}>Durasi</Text><Text style={styles.value}>{slotCount * unit.slot_minutes} menit ({slotCount} slot)</Text></View>
+          <View style={styles.line}><Text style={styles.label}>Peserta</Text><Text style={styles.value}>{partySize} orang</Text></View>
+          <View style={styles.line}><Text style={styles.label}>Tarif</Text><Text style={styles.value}>{unit.fee_amount ? `Rp${unit.fee_amount.toLocaleString('id-ID')} ${unit.fee_basis === 'PER_PERSON' ? '/ orang' : '/ slot'}` : 'Gratis'}</Text></View>
           <View style={styles.rule} />
-          <Text style={styles.note}>Reservasi mencakup satu slot {unit.slot_minutes} menit. Detail ketersediaan dapat berubah sampai reservasi dikonfirmasi.</Text>
+          <Text style={styles.note}>Ketersediaan dan total biaya final dihitung oleh Core saat reservasi dikirim.</Text>
         </AppCard>
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       </ScrollView>
-      <View style={styles.bottom}><AppButton label="Konfirmasi Reservasi" loading={booking.isPending || slotsQuery.isFetching} disabled={slot.status !== 'available' || new Date(slot.start).getTime() <= Date.now() || facilityQuery.data.status !== 'open'} onPress={() => { void confirm(); }} /></View>
+      <View style={styles.bottom}><AppButton label="Konfirmasi Reservasi" loading={booking.isPending || slotsQuery.isFetching} disabled={selectedSlots.some((item) => item.status !== 'available' || item.bookable === false) || new Date(slot.start).getTime() <= Date.now() || facilityQuery.data.status !== 'open'} onPress={() => { void confirm(); }} /></View>
       <AppModal visible={conflictVisible} onClose={() => setConflictVisible(false)}>
         <View style={styles.dialog}>
           <View style={styles.dialogIcon}><Feather name="alert-circle" size={26} color={colors.errorInk} /></View>

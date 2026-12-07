@@ -2,11 +2,11 @@
 
 ## Arsitektur
 
-Aplikasi mobile Expo (dikerjakan Yumna) → gateway HTTPS yang akan dikonfigurasi asisten → CourtSlot FastAPI di Docker STB → SQLite pada volume persisten. AERIVA dan LocalLoop memanggil tiga API baca CourtSlot dengan key masing-masing. Layanan Rencana Kunjungan di luar STB termasuk pekerjaan berikutnya.
+Aplikasi mobile Expo → gateway Nginx/Cloudflare Tunnel yang perlu dikonfigurasi operator → CourtSlot FastAPI dan SQLite persisten pada STB. Integrator Rencana Kunjungan adalah service terpisah di luar STB dan hanya membaca CourtSlot/AERIVA/LocalLoop; booking selalu mobile langsung ke Core dengan JWT. Compose validasi lokal belum membuktikan STB, Registry, TLS, atau mitra real aktif.
 
 ## Endpoint dan akses
 
-Endpoint partner: `GET /api/public/facilities`, `GET /api/public/facilities/{facility_id}`, `GET /api/public/facilities/{facility_id}/availability?start=...&end=...`. Key berbeda diberikan kepada AERIVA dan LocalLoop melalui kanal privat; request memakai `X-API-Key`. Dokumentasi skema lokal tersedia di `/docs` dan `/openapi.json`.
+Endpoint partner: `GET /api/public/facilities`, `GET /api/public/facilities/{facility_id}`, `GET /api/public/facilities/{facility_id}/availability?start=...&end=...`. Key berbeda diberikan kepada AERIVA dan LocalLoop melalui kanal privat; request memakai `X-API-Key`. Dokumentasi skema lokal tersedia di `/api/docs` dan `/api/openapi.json`.
 
 Endpoint pengguna: register/login, katalog, slot, buat reservasi, reservasi saya, batal. Lihat `docs/mobile-api-draft.md`. Login menghasilkan bearer token satu jam. Contoh tanpa secret: `curl -H 'X-API-Key: <KEY_DARI_PENGELOLA>' 'https://<HOSTNAME_TERVERIFIKASI>/api/public/facilities'`.
 

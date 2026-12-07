@@ -1,6 +1,7 @@
 """Partner-facing, aggregate facility data. No user or reservation records are exposed."""
 import base64
 import hmac
+import json
 import math
 import os
 import threading
@@ -35,7 +36,11 @@ def partner_key(x_api_key: str | None = Header(default=None, alias="X-API-Key"))
     keys = [os.getenv("COURTSLOT_AERIVA_API_KEY"), os.getenv("COURTSLOT_LOCALLOOP_API_KEY")]
     if not all(keys) or keys[0] == keys[1]:
         raise PartnerError(503, "SOURCE_UNAVAILABLE", "Akses mitra belum dikonfigurasi.")
-    if not x_api_key or not any(hmac.compare_digest(x_api_key, key) for key in keys):
+    partner_key_value = os.getenv("COURTSLOT_PARTNER_API_KEY")
+    if partner_key_value and any(hmac.compare_digest(partner_key_value, key) for key in keys):
+        raise PartnerError(503, "SOURCE_UNAVAILABLE", "API key Integrator harus berbeda dari key mitra lain.")
+    keys.append(partner_key_value)
+    if not x_api_key or not any(key and hmac.compare_digest(x_api_key, key) for key in keys):
         raise PartnerError(401, "INVALID_API_KEY", "API key tidak valid.")
     now = time.monotonic()
     with _lock:
@@ -125,8 +130,16 @@ def availability(facility_id: str, start: str | None = None, end: str | None = N
         if row is None:
             raise PartnerError(404, "NOT_FOUND", "Fasilitas tidak ditemukan.")
         units = db.execute("SELECT * FROM bookable_units WHERE facility_id=? ORDER BY id", (facility_id,)).fetchall()
-        booked = {(r["unit_id"], r["start_utc"]) for r in db.execute(
-            "SELECT r.unit_id,r.start_utc FROM reservations r JOIN bookable_units u ON u.id=r.unit_id WHERE u.facility_id=? AND r.status='CONFIRMED'",
+        booked = {(r["unit_id"], r["start_utc"]): r["reserved"] for r in db.execute(
+            """SELECT i.unit_id,i.start_utc,sum(i.party_size) AS reserved FROM reservation_items i
+               JOIN reservations r ON r.id=i.reservation_id JOIN bookable_units u ON u.id=i.unit_id
+               WHERE u.facility_id=? AND r.status='CONFIRMED' GROUP BY i.unit_id,i.start_utc""",
+            (facility_id,))}
+        holidays = {(r["unit_id"], r["holiday_date"]) for r in db.execute(
+            "SELECT unit_id,holiday_date FROM unit_booking_holidays WHERE unit_id IN (SELECT id FROM bookable_units WHERE facility_id=?)",
+            (facility_id,))}
+        closures = {(r["unit_id"], r["closure_date"]): r for r in db.execute(
+            "SELECT unit_id,closure_date,starts_at,ends_at FROM unit_closures WHERE unit_id IN (SELECT id FROM bookable_units WHERE facility_id=?)",
             (facility_id,))}
     slots = []
     for unit in units:
@@ -134,20 +147,34 @@ def availability(facility_id: str, start: str | None = None, end: str | None = N
         date = first.astimezone(zone).date()
         end_date = last.astimezone(zone).date()
         while date <= end_date:
-            hour, minute = map(int, unit["opens_at"].split(":"))
-            close_h, close_m = map(int, unit["closes_at"].split(":"))
+            hours = json.loads(row["operating_hours_json"] or "{}")
+            daily = hours.get(date.strftime("%a").lower())
+            if daily is None:
+                date += timedelta(days=1)
+                continue
+            opens = max(unit["opens_at"], daily.get("opens", unit["opens_at"]))
+            closes = min(unit["closes_at"], daily.get("closes", unit["closes_at"]))
+            if opens >= closes:
+                date += timedelta(days=1)
+                continue
+            hour, minute = map(int, opens.split(":"))
+            close_h, close_m = map(int, closes.split(":"))
             opening = datetime(date.year, date.month, date.day, hour, minute, tzinfo=zone)
             closing = datetime(date.year, date.month, date.day, close_h, close_m, tzinfo=zone)
             point = opening
             while point + timedelta(minutes=unit["slot_minutes"]) <= closing:
                 following = point + timedelta(minutes=unit["slot_minutes"])
                 if point.astimezone(timezone.utc) >= first.astimezone(timezone.utc) and following.astimezone(timezone.utc) <= last.astimezone(timezone.utc):
-                    closed = row["status"] == "closed"
-                    full = (unit["id"], point.astimezone(timezone.utc).isoformat(timespec="seconds")) in booked
+                    holiday = (unit["id"], date.isoformat()) in holidays
+                    closure = closures.get((unit["id"], date.isoformat()))
+                    closure_active = bool(closure and (closure["starts_at"] is None or
+                        (point.strftime("%H:%M") < closure["ends_at"] and following.strftime("%H:%M") > closure["starts_at"])))
+                    remaining = max(0, unit["capacity"] - booked.get((unit["id"], point.astimezone(timezone.utc).isoformat(timespec="seconds")), 0))
+                    closed = row["status"] == "closed" or holiday or closure_active
                     slots.append({"unit_id": unit["id"], "start": point.isoformat(timespec="seconds"),
                                   "end": following.isoformat(timespec="seconds"),
-                                  "status": "closed" if closed else "full" if full else "available",
-                                  "remaining_capacity": 0 if closed or full else unit["capacity"]})
+                                  "status": "closed" if closed else "full" if remaining == 0 else "available",
+                                  "remaining_capacity": 0 if closed else remaining})
                 point = following
             date += timedelta(days=1)
     slots.sort(key=lambda s: (s["start"], s["unit_id"]))

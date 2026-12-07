@@ -7,8 +7,8 @@
   "public_base_url_target": "https://courtslot.stei.fun",
   "public_base_url_status": "proposed_not_verified",
   "local_base_url_example": "http://127.0.0.1:8000",
-  "openapi_path": "/openapi.json",
-  "interactive_docs_path": "/docs",
+  "openapi_path": "/api/openapi.json",
+  "interactive_docs_path": "/api/docs",
   "notes": [
     "This catalog documents CourtSlot only. The public hostname is a target, not a claim that HTTPS deployment is active.",
     "The intergroup docs/api_catalog.json lists two CourtSlot paths. The AERIVA Markdown contract also requires facility detail, which CourtSlot implements as the third partner endpoint.",
@@ -206,8 +206,9 @@
   },
   "known_limits": [
     "Public STB deployment, HTTPS hostname and registry entry are not verified here.",
-    "Capacity-based booking, quota, check-in, no-show and rescheduling are not implemented.",
-    "Partner rate limiting is in memory within one API process; a multi-worker deployment needs shared state.",
-    "No real partner key or real citizen data is included."
+    "Schema v4 supports capacity and multi-slot booking, calendar, quotas, and same-unit rescheduling; admin policy management is not implemented.",
+    "Payment simulation, role scopes, staff/admin operations, QR check-in/no-show, strikes, notifications, and closure cancellation/priority are not implemented.",
+    "Rate limiting is per process in Core plus configured Nginx gateway; multi-worker consistency and production ingress behavior are not verified.",
+    "No real partner credentials or real citizen data are included."
   ]
 }
