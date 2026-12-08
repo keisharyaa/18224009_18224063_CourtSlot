@@ -1,7 +1,9 @@
 export const radius = {
-  control: 14,
-  card: 24,
-  chip: 999,
-  circle: 999,
-  modal: 24,
+  xs: 6, // badge kecil
+  sm: 10, // slot chip, kotak tanggal
+  md: 14, // input, tombol
+  lg: 18, // kartu
+  xl: 24, // sheet, header bawah, dialog
+  xxl: 32, // bingkai frame
+  pill: 999, // chip filter, badge status
 } as const;

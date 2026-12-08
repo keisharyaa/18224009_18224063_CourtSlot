@@ -1,70 +1,144 @@
-import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+// [DARI FIGMA] 01 · Login (HiFi v2) + banner error dari 01_Masuk · Pink
 import { Feather } from '@expo/vector-icons';
-import { Link, useRouter } from 'expo-router';
-import { AppButton } from '@/components/AppButton';
-import { AppInput } from '@/components/AppInput';
-import { getAuthError, useAuth } from '@/features/auth/AuthProvider';
-import { colors } from '@/theme/colors';
-import { spacing } from '@/theme/spacing';
-import { typography } from '@/theme/typography';
+import { router } from 'expo-router';
+import { useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppText, Button, FadeInView, Input, Mascot, useToast } from '@/components/common';
+import { USE_MOCK } from '@/constants/config';
+import { useAuth } from '@/features/auth/AuthContext';
+import { hasErrors, validateLogin, type FieldErrors } from '@/features/auth/validation';
+import { toErrorMessage } from '@/services/api';
+import { MOCK_PASSWORD, MOCK_USER } from '@/services/mock/fixtures';
+import { colors, layout, radius, spacing } from '@/theme';
+import { haptics } from '@/utils/haptics';
 
 export default function LoginScreen() {
-  const router = useRouter();
-  const { login } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const insets = useSafeAreaInsets();
+  const { signIn } = useAuth();
+  const toast = useToast();
+  const [email, setEmail] = useState(USE_MOCK ? MOCK_USER.email : '');
+  const [password, setPassword] = useState(USE_MOCK ? MOCK_PASSWORD : '');
+  const [errors, setErrors] = useState<FieldErrors<'email' | 'password'>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const passwordRef = useRef<TextInputInstance>(null);
+
+  const revalidate = (next: { email: string; password: string }) => {
+    if (touched) setErrors(validateLogin(next));
+  };
 
   const submit = async () => {
-    if (!email.trim() || !password) {
-      setError('Masukkan email dan password untuk melanjutkan.');
+    if (submitting) return;
+    setTouched(true);
+    const v = validateLogin({ email, password });
+    setErrors(v);
+    if (hasErrors(v)) {
+      haptics.warning();
       return;
     }
-    setError('');
-    setLoading(true);
+    setSubmitting(true);
+    setFormError(null);
     try {
-      await login({ email: email.trim(), password });
-      setPassword('');
-      router.replace('/facilities');
-    } catch (requestError) {
-      setError(getAuthError(requestError, 'Login gagal. Silakan coba lagi.'));
+      await signIn({ email, password });
+      haptics.success();
+      router.replace('/(tabs)');
+    } catch (e) {
+      haptics.error();
+      setFormError(toErrorMessage(e, 'Email atau password salah'));
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
   return (
-    <View style={styles.page}>
-      <View pointerEvents="none" style={[styles.circle, styles.sunCircle]} />
-      <View pointerEvents="none" style={[styles.circle, styles.blueCircle]} />
-      <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <View style={styles.brand}>
-            <Text style={styles.wordmark}>CourtSlot</Text>
-            <Text style={styles.subtitle}>Reservasi fasilitas publik kota</Text>
-          </View>
+    <View style={styles.flex}>
+      {/* Blob dekoratif dari Figma */}
+      <View style={[styles.blob, styles.blobYellow]} pointerEvents="none" />
+      <View style={[styles.blob, styles.blobBlue]} pointerEvents="none" />
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.huge, paddingBottom: insets.bottom + spacing.xl }]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <FadeInView index={0} style={styles.brand}>
+            <Mascot kind="bear" size={112} />
+            <AppText variant="hero" accessibilityRole="header">
+              CourtSlot
+            </AppText>
+            <AppText variant="body" color="textSecondary">
+              Reservasi fasilitas publik kota
+            </AppText>
+          </FadeInView>
 
-          <View style={styles.form}>
-            <AppInput label="Email" placeholder="nama@email.com" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} textContentType="emailAddress" returnKeyType="next" />
-            <AppInput
-              label="Password"
-              placeholder="Masukkan password"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry={!showPassword}
-              textContentType="password"
-              returnKeyType="done"
-              onSubmitEditing={submit}
-              trailing={<Pressable accessibilityRole="button" accessibilityLabel={showPassword ? 'Sembunyikan password' : 'Tampilkan password'} hitSlop={10} onPress={() => setShowPassword((shown) => !shown)}><Feather name={showPassword ? 'eye-off' : 'eye'} size={20} color={colors.text2} /></Pressable>}
+          <FadeInView index={1} style={styles.form}>
+            {formError ? (
+              <View style={styles.banner} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+                <Feather name="alert-circle" size={16} color={colors.dangerText} />
+                <AppText variant="smallStrong" color="dangerText" style={styles.flex}>
+                  {formError}
+                </AppText>
+              </View>
+            ) : null}
+            <Input
+              label="Email"
+              value={email}
+              onChangeText={(t) => {
+                setEmail(t);
+                revalidate({ email: t, password });
+              }}
+              error={errors.email}
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              textContentType="emailAddress"
+              placeholder="nama@email.com"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordRef.current?.focus()}
             />
-            {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-            <AppButton label="Masuk" loading={loading} onPress={() => { void submit(); }} />
-            <View style={styles.divider}><View style={styles.line} /><Text style={styles.or}>atau</Text><View style={styles.line} /></View>
-            <Link href="/register" asChild><AppButton label="Belum punya akun? Daftar" variant="outline" /></Link>
-          </View>
+            <Input
+              ref={passwordRef}
+              label="Password"
+              value={password}
+              onChangeText={(t) => {
+                setPassword(t);
+                revalidate({ email, password: t });
+              }}
+              error={errors.password}
+              secureToggle
+              autoComplete="password"
+              textContentType="password"
+              placeholder="Password"
+              returnKeyType="go"
+              onSubmitEditing={submit}
+            />
+            <Pressable
+              onPress={() => toast.show({ title: 'Lupa password', message: 'Hubungi petugas fasilitas untuk atur ulang password.' })}
+              hitSlop={layout.hitSlop}
+              style={styles.forgot}
+              accessibilityRole="link"
+            >
+              <AppText variant="smallStrong" style={styles.link}>
+                Lupa password?
+              </AppText>
+            </Pressable>
+            <Button label="Masuk" onPress={submit} loading={submitting} />
+            <View style={styles.dividerRow}>
+              <View style={styles.divider} />
+              <AppText variant="caption" color="textMuted">
+                atau
+              </AppText>
+              <View style={styles.divider} />
+            </View>
+            <Button label="Belum punya akun? Daftar" variant="secondary" onPress={() => router.push('/(auth)/register')} disabled={submitting} />
+          </FadeInView>
+
+          <AppText variant="caption" color="textMuted" align="center" style={styles.footer}>
+            Data hanya dipakai untuk reservasi
+          </AppText>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -72,18 +146,26 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, width: '100%', position: 'relative', overflow: 'hidden', backgroundColor: colors.cream },
-  keyboard: { flex: 1 },
-  scroll: { flexGrow: 1, width: '100%', alignItems: 'stretch', justifyContent: 'center', paddingHorizontal: spacing.screen, paddingVertical: spacing.lg },
-  brand: { width: '100%', alignItems: 'center', marginBottom: spacing.xl },
-  wordmark: { ...typography.headlineScreen, color: colors.ink, marginTop: spacing.sm },
-  subtitle: { ...typography.bodySmall, color: colors.text2, marginTop: spacing.xxs },
-  form: { width: '100%', alignSelf: 'stretch', gap: spacing.md },
-  error: { ...typography.bodySmall, color: colors.error },
-  divider: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginVertical: spacing.xs },
-  line: { flex: 1, height: 1, backgroundColor: colors.border },
-  or: { ...typography.labelCaption, color: colors.text2 },
-  circle: { position: 'absolute', borderRadius: 999 },
-  sunCircle: { width: 190, height: 190, top: -70, right: -76, backgroundColor: colors.sun, opacity: 0.62 },
-  blueCircle: { width: 146, height: 146, left: -75, top: '30%', backgroundColor: colors.sky, opacity: 0.52 },
+  flex: { flex: 1, backgroundColor: 'transparent' },
+  content: { flexGrow: 1, paddingHorizontal: layout.screenPadding + spacing.xs, gap: spacing.xxl, backgroundColor: 'transparent' },
+  blob: { position: 'absolute', borderRadius: 999 },
+  blobYellow: { width: 260, height: 260, top: -40, right: -90, backgroundColor: colors.decoYellow },
+  blobBlue: { width: 180, height: 180, top: 300, left: -100, backgroundColor: colors.decoBlue },
+  brand: { alignItems: 'center', gap: spacing.xs },
+  form: { gap: spacing.md },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+    backgroundColor: colors.dangerBg,
+  },
+  forgot: { alignSelf: 'flex-end', marginTop: -spacing.xs },
+  link: { color: colors.secondary },
+  dividerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  divider: { flex: 1, height: 1, backgroundColor: colors.divider },
+  footer: { marginTop: 'auto' },
 });
