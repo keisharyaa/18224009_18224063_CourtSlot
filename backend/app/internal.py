@@ -274,7 +274,21 @@ def login(body: Login):
         row = db.execute("SELECT * FROM users WHERE email=?", (body.email.strip().lower(),)).fetchone()
     if row is None or not verify_password(body.password, row["password_hash"]):
         reject(401, "INVALID_CREDENTIALS", "Email atau password salah.")
-    return {"access_token": create_token(row["id"]), "token_type": "bearer", "expires_in": TOKEN_SECONDS}
+    return {
+        "access_token": create_token(row["id"]),
+        "token_type": "bearer",
+        "expires_in": TOKEN_SECONDS,
+        "user": {"id": row["id"], "name": row["name"], "email": row["email"]},
+    }
+
+
+@router.get("/auth/me")
+def session_user(user_id: str = Depends(current_user)):
+    with connection() as db:
+        row = db.execute("SELECT id,name,email FROM users WHERE id=?", (user_id,)).fetchone()
+    if row is None:
+        reject(401, "UNAUTHORIZED", "Sesi tidak valid atau kedaluwarsa.")
+    return {"id": row["id"], "name": row["name"], "email": row["email"]}
 
 
 @router.get("/facilities")
@@ -347,10 +361,12 @@ def calendar(unit_id: str, month: str):
 
 def reservation_body(row):
     zone = ZoneInfo(row["timezone"])
-    return {"id": row["id"], "unit_id": row["unit_id"], "facility_name": row["facility_name"],
+    return {"id": row["id"], "facility_id": row["facility_id"], "facility_name": row["facility_name"],
+            "unit_id": row["unit_id"], "unit_name": row["unit_name"],
             "start": datetime.fromisoformat(row["start_utc"]).astimezone(zone).isoformat(timespec="seconds"),
             "end": datetime.fromisoformat(row["end_utc"]).astimezone(zone).isoformat(timespec="seconds"),
             "status": row["status"], "slot_count": row["slot_count"], "party_size": row["party_size"],
+            "created_at": row["created_at"],
             "total_fee": row["total_fee"], "refund_required": bool(row["refund_required"]),
             "source": row["source"], "reschedule_count": row["reschedule_count"],
             "reschedules_remaining": max(0, row["max_reschedules"] - row["reschedule_count"])}
@@ -407,8 +423,9 @@ def book(body: Booking, user_id: str = Depends(current_user)):
               {"unit_id": unit["id"], "slot_count": body.slot_count, "party_size": body.party_size,
                "total_fee": total_fee, "status": status,
                "starts_utc": [utc_text(slot[0]) for slot in item_slots]}, timestamp)
-    return {"id": reservation_id, "unit_id": unit["id"], "start": item_slots[0][0].isoformat(timespec="seconds"),
-            "end": item_slots[-1][1].isoformat(timespec="seconds"), "status": status,
+    return {"id": reservation_id, "facility_id": unit["facility_id"], "facility_name": unit["facility_name"],
+            "unit_id": unit["id"], "unit_name": unit["name"], "start": item_slots[0][0].isoformat(timespec="seconds"),
+            "end": item_slots[-1][1].isoformat(timespec="seconds"), "status": status, "created_at": timestamp,
             "slot_count": body.slot_count, "party_size": body.party_size, "total_fee": total_fee, "payment": payment}
 
 
@@ -416,7 +433,8 @@ def book(body: Booking, user_id: str = Depends(current_user)):
 def mine(user_id: str = Depends(current_user)):
     with connection() as db:
         expire_unpaid(db)
-        rows = db.execute("""SELECT r.*,u.timezone,COALESCE(p.max_reschedules,2) AS max_reschedules,f.name AS facility_name
+        rows = db.execute("""SELECT r.*,u.timezone,u.name AS unit_name,u.facility_id,
+            COALESCE(p.max_reschedules,2) AS max_reschedules,f.name AS facility_name
             FROM reservations r JOIN bookable_units u ON u.id=r.unit_id JOIN facilities f ON f.id=u.facility_id
             LEFT JOIN unit_booking_policies p ON p.unit_id=u.id
             WHERE r.user_id=? ORDER BY r.start_utc DESC""", (user_id,)).fetchall()
@@ -544,6 +562,7 @@ def get_reservation_payment(reservation_id: str, user_id: str = Depends(current_
     return {"id": row["id"], "reservation_id": reservation_id, "amount": row["amount"],
             "status": row["status"], "channel": row["channel"], "reference_code": row["reference_code"],
             "created_at": row["created_at"], "expires_at": row["expires_at"], "paid_at": row["paid_at"],
+            "server_time": utc_now_text(),
             "reservation_status": row["reservation_status"],
             "label": "Mode simulasi, tidak ada uang yang diproses"}
 

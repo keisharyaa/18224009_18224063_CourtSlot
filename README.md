@@ -33,6 +33,12 @@ Tiga endpoint partner mengikuti [kontrak AERIVA](docs/AERIVA_Rancangan_API_Integ
 
 API Core dan Integrator terdokumentasikan di [docs/api-contract.md](docs/api-contract.md), [docs/mobile-api-draft.md](docs/mobile-api-draft.md), dan [panduan Integrator](docs/visit-planning-local-ops.md). Pembayaran sandbox menggunakan `GET /api/v1/reservations/{id}/payment` dan `POST /api/v1/payments/{id}/confirm`; keduanya mencatat status saja dan UI menyatakan “Mode simulasi, tidak ada uang yang diproses”. Tiga endpoint partner bersifat tetap; keputusan type dan key mitra dicatat di [docs/contract-decisions.md](docs/contract-decisions.md). Integrator hanya menyajikan data CourtSlot, AERIVA, dan LocalLoop; booking dilakukan langsung oleh mobile ke Core API dengan JWT. Status tiap fase yang benar-benar terimplementasi perlu dibandingkan dengan source/tests; daftar fitur yang belum diimplementasikan tidak boleh dipresentasikan sebagai siap.
 
+## Aplikasi mobile
+
+Beranda mobile menggabungkan fasilitas CourtSlot, ringkasan prakiraan AERIVA pada titik referensi kota, acara publik LocalLoop, serta reservasi warga berikutnya. Prakiraan/acara hanya informasi dan tidak mengubah reservasi; pendaftaran acara tetap melalui LocalLoop. Mobile memanggil Core dan Integrator milik proyek, tidak menyimpan API key partner. Integrator default ke `INTEGRATION_MODE=real`; gunakan `mock` hanya untuk demo fixture yang diberi label di aplikasi. Atur `EXPO_PUBLIC_API_BASE_URL` dan `EXPO_PUBLIC_INTEGRATOR_BASE_URL` lokal; kedua URL wajib HTTPS pada build produksi.
+
+Dari PowerShell, jalankan `cd mobile`, `npm install`, `npm run start`; verifikasi dengan `npm run typecheck`, `npm test`, `npx expo export --platform web` atau `npx expo export --platform android`. Rincian layar/komponen ada di [README mobile](mobile/README.md), endpoint agregat dan status per sumber ada di [kontrak API](docs/api-contract.md) dan [panduan Integrator](docs/visit-planning-local-ops.md).
+
 Compose STB memiliki `core-service`, `gateway`, dan `tunnel`, masing-masing dengan batas CPU/memori dan restart policy. Nginx membatasi endpoint partner pada 60 request/menit/API key; integrator berjalan terpisah melalui `docker compose -f compose.integrator.yaml ...` di host di luar STB. Detail healthcheck, backup SQLite, domain, Registry, dan langkah manual tersedia di [docs/deployment-stb.md](docs/deployment-stb.md). File Compose hanya diverifikasi sintaksnya; STB dan tunnel belum dijalankan atau diubah.
 
 Contoh dari PowerShell, setelah key disetel pada environment lokal:

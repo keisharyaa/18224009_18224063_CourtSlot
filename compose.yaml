@@ -3,6 +3,7 @@ services:
     build: ./backend
     ports:
       - "127.0.0.1:${COURTSLOT_BIND_PORT:-8000}:8000"
+      # - "${INTEGRATOR_BIND_HOST:-127.0.0.1}:${INTEGRATOR_BIND_PORT:-8100}:8100"
     environment:
       COURTSLOT_DB_PATH: /data/courtslot.sqlite3
       COURTSLOT_AERIVA_API_KEY: ${COURTSLOT_AERIVA_API_KEY:-}
