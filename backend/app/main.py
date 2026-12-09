@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
 import sqlite3
+import os
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from .public import PartnerError, error_response, router as public_router
 from .internal import router as internal_router
 
@@ -22,6 +24,14 @@ app = FastAPI(
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
     redoc_url="/api/redoc",
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[origin.strip() for origin in os.getenv(
+        "COURTSLOT_CORS_ORIGINS", "http://localhost:8081,http://127.0.0.1:8081"
+    ).split(",") if origin.strip()],
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
 )
 app.include_router(public_router)
 app.include_router(internal_router)

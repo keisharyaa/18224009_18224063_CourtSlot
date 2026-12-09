@@ -72,9 +72,9 @@ Mobile hanya menerima base URL Integrator dan data hasil agregasi. API key partn
 
 Gunakan `integrator/.env.example` sebagai daftar nama variabel. Gabungkan konfigurasi itu ke root `.env` lokal secara manual; jangan menimpa `.env` yang sudah ada. Jangan mencetak atau commit nilai rahasia.
 
-- `INTEGRATION_MODE=mock|real`. `mock` adalah default aman dan menggunakan fixture lokal tanpa koneksi keluar; `real` menggunakan URL default target kontrak (`https://courtslot.stei.fun`, `https://aeriva.stei.site`, `https://localloop.stei.fun`) atau override environment. `COURTSLOT_PARTNER_BASE_URL` mengarah ke Core yang dapat dijangkau host Integrator.
+- `INTEGRATION_MODE=mock|real`. `mock` adalah default aman dan menggunakan fixture lokal tanpa koneksi keluar; `real` menggunakan URL default terbaru (`https://courtslot.stei.fun`, `https://apayapapaya.stei.site`, `https://localloop.stei.fun`) atau override environment. `COURTSLOT_PARTNER_BASE_URL` mengarah ke Core yang dapat dijangkau host Integrator.
 - `COURTSLOT_PARTNER_API_KEY` adalah key terpisah milik Integrator; Core menerima key ini selain dua key AERIVA/LocalLoop yang harus berbeda dan dapat dicabut masing-masing.
-- `AERIVA_API_KEY` dan `LOCALLOOP_API_KEY` wajib diisi dari pemilik layanan/Registry. URL default berasal dari kontrak yang ditemukan dan dapat di-override lewat `AERIVA_BASE_URL`/`LOCALLOOP_BASE_URL`; target kontrak bukan bukti layanan online. Kredensial real belum tersedia untuk uji.
+- `AERIVA_API_KEY` dan `LOCALLOOP_API_KEY` wajib diisi dari pemilik layanan/Registry dan hanya dipakai Integrator. URL default dapat di-override lewat `AERIVA_BASE_URL`/`LOCALLOOP_BASE_URL`. Pada uji lokal 9 Desember 2026, kedua sumber merespons HTTP 200 dengan key konsumen resmi; hasil ini bukan bukti staging atau produksi CourtSlot.
 - `COURTSLOT_TOKEN_SECRET` diperlukan Core untuk login warga, bukan Integrator. Jangan kirim token warga ke Integrator.
 - `INTEGRATOR_BIND_PORT` default 8100. Compose mengikat Core 8000 dan Integrator 8100 hanya ke `127.0.0.1`; keduanya tidak terbuka ke internet secara default.
 

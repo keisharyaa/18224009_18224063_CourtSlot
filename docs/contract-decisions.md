@@ -1,5 +1,11 @@
 # Keputusan kontrak CourtSlot
 
+## Pembaruan hostname dan arah key (9 Desember 2026)
+
+- Pemilik CourtSlot mengonfirmasi AERIVA terbaru pada `https://apayapapaya.stei.site`; LocalLoop tetap `https://localloop.stei.fun`. Path endpoint tidak berubah. Uji lokal dengan key konsumen mendapat HTTP 200 dari assessment, recommendations, dan katalog acara; ini belum membuktikan deployment VM/STB.
+- Key yang diberikan AERIVA dan LocalLoop kepada CourtSlot digunakan **keluar** dari Integrator sebagai `AERIVA_API_KEY` dan `LOCALLOOP_API_KEY`. Variabel Core `COURTSLOT_AERIVA_API_KEY` dan `COURTSLOT_LOCALLOOP_API_KEY` adalah key **masuk** yang CourtSlot terbitkan untuk mitra; nilainya tidak boleh diisi dengan key konsumen tadi.
+- `COURTSLOT_PARTNER_API_KEY` adalah key masuk khusus Integrator dan harus sama pada proses Core dan Integrator. Semua nilai rahasia tetap di environment host, bukan repo atau mobile. Rotasi key diperlukan jika pernah dibagikan melalui kanal yang tidak privat sebelum staging.
+
 Dokumen `AERIVA_Rancangan_API_Integrasi_Tugas2.md` versi 1.0.0 adalah kontrak partner yang ditemukan di repo (22 November 2026). Bagian LocalLoop pada dokumen yang sama mendefinisikan katalog acara; kontrak LocalLoop terpisah/lebih baru **tidak ditemukan**. URL pada dokumen adalah target rancangan, bukan bukti layanan aktif. Implementasi real tidak boleh diklaim berhasil tanpa pengujian dengan kredensial resmi.
 
 - Data demo bersifat fiktif, berlokasi di Kota Pilot Bandung, timezone `Asia/Jakarta`; koordinat fasilitas hanya perkiraan untuk demonstrasi AERIVA.

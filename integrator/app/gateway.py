@@ -91,7 +91,8 @@ class PartnerGateway:
             raise PartnerUnavailable("NOT_CONFIGURED", f"{source} belum dikonfigurasi.")
 
         url = f"{base_url}/{path.lstrip('/')}"
-        normalized_params = tuple(sorted((key, str(value)) for key, value in (params or {}).items() if value is not None))
+        request_params = {key: value for key, value in (params or {}).items() if value is not None}
+        normalized_params = tuple(sorted((key, str(value)) for key, value in request_params.items()))
         cache_key = (source, url, normalized_params)
         cached = self._cache.get(cache_key)
         now = time.monotonic()
@@ -110,7 +111,7 @@ class PartnerGateway:
                 break
             try:
                 response = await asyncio.wait_for(
-                    self._client.get(url, params=params, headers=headers, timeout=remaining),
+                    self._client.get(url, params=request_params, headers=headers, timeout=remaining),
                     timeout=remaining,
                 )
                 if response.status_code == 429 and attempt == 0:
