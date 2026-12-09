@@ -84,7 +84,7 @@ def test_real_mode_uses_contract_target_bases_when_urls_are_not_overridden(monke
     config = Settings.from_env()
     assert config.integration_mode == "real"
     assert config.courtslot_base_url == "https://courtslot.stei.fun"
-    assert config.aeriva_base_url == "https://aeriva.stei.site"
+    assert config.aeriva_base_url == "https://apayapapaya.stei.site"
     assert config.localloop_base_url == "https://localloop.stei.fun"
 
 

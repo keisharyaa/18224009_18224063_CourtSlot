@@ -5,7 +5,7 @@ import { AppText } from './AppText';
 import { PressableScale } from './PressableScale';
 
 /** Figma 07 · "Mendatang | Riwayat": track pasir, segmen aktif navy. */
-export function SegmentedControl<T extends string>({ options, value, onChange }: { options: Array<{ key: T; label: string }>; value: T; onChange: (v: T) => void }) {
+export function SegmentedControl<T extends string>({ options, value, onChange }: { options: { key: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   return (
     <View style={styles.track} accessibilityRole="tablist">
       {options.map((o) => {

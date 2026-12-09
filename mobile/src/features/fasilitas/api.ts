@@ -12,7 +12,7 @@ interface CoreFacility {
   agency?: string;
   image_url?: string | null;
   operating_hours?: Record<string, { opens?: string; closes?: string }>;
-  units?: Array<{
+  units?: {
     id: string;
     facility_id: string;
     name: string;
@@ -24,18 +24,18 @@ interface CoreFacility {
     max_participants?: number | null;
     fee_amount: number;
     fee_basis: 'FREE' | 'PER_SLOT' | 'PER_PERSON';
-  }>;
+  }[];
 }
 
 interface CoreSlotsResponse {
-  items: Array<{
+  items: {
     start: string;
     end: string;
     status: 'available' | 'full' | 'closed';
     remaining_capacity: number;
     bookable: boolean;
     reason: string | null;
-  }>;
+  }[];
 }
 
 function mapType(type: string): FacilityType {

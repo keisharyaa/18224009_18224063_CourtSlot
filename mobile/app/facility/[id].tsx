@@ -2,7 +2,7 @@
 // + peringatan cuaca dari 06_Pilih_Slot · Pink (hanya peringatan, tetap bisa dipesan)
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
   AppHeader,
@@ -31,29 +31,31 @@ function unitMeta(u: Unit): string {
   return u.booking_mode === 'slot' ? `Maks ${u.capacity} orang · ${price}` : `Kapasitas ${u.capacity} orang · ${price}`;
 }
 
+const EMPTY_SELECTION: string[] = [];
+
 export default function FacilityDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const facilityId = id;
   const toast = useToast();
   const facility = useResource((s) => getFacility(facilityId, s), [facilityId]);
-  const [unitId, setUnitId] = useState<string | number | null>(null);
+  const [chosenUnitId, setChosenUnitId] = useState<string | number | null>(null);
   const [date, setDate] = useState(() => toISODate(new Date()));
-  const [selected, setSelected] = useState<string[]>([]);
-
-  useEffect(() => {
-    if (facility.data && unitId == null) setUnitId(facility.data.units[0]?.id ?? null);
-  }, [facility.data, unitId]);
+  const [selection, setSelection] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
+  const unitId = facility.data?.units.some((u) => u.id === chosenUnitId)
+    ? chosenUnitId
+    : facility.data?.units[0]?.id ?? null;
+  const selectionKey = `${unitId ?? ''}:${date}`;
+  const selected = selection.key === selectionKey ? selection.ids : EMPTY_SELECTION;
+  const setSelected = (ids: string[]) => setSelection({ key: selectionKey, ids });
 
   const unit = facility.data?.units.find((u) => u.id === unitId) ?? null;
   const slots = useResource((s) => (unitId ? getSlots(unitId, date, s) : Promise.resolve({ unit_id: 0, date, slots: [] })), [unitId, date], unitId != null);
   // Peringatan cuaca opsional: kegagalan diabaikan agar tidak menghalangi pemesanan.
   const env = useResource((s) => getEnvironmentForecast(date, s, facilityId), [date, facilityId]);
 
-  useEffect(() => setSelected([]), [unitId, date]);
-
-  const slotList = slots.data?.slots ?? [];
+  const slotList = useMemo(() => slots.data?.slots ?? [], [slots.data]);
   const chosen = useMemo(() => slotList.filter((s) => selected.includes(s.id)).sort((a, b) => a.start.localeCompare(b.start)), [slotList, selected]);
-  const range = chosen.length ? { start: chosen[0].start, end: chosen[chosen.length - 1].end } : null;
+  const range = useMemo(() => chosen.length ? { start: chosen[0].start, end: chosen[chosen.length - 1].end } : null, [chosen]);
 
   const weatherWarning = useMemo(() => {
     if (!range || env.data?.status !== 'available' || !env.data.data) return null;
@@ -174,7 +176,7 @@ export default function FacilityDetailScreen() {
               selected={sel}
               onPress={() => {
                 haptics.tap();
-                setUnitId(u.id);
+                setChosenUnitId(u.id);
               }}
               accessibilityLabel={`${u.name}, ${unitMeta(u)}`}
               style={styles.unit}

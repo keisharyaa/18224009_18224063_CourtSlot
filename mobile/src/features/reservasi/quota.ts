@@ -2,7 +2,7 @@ import type { FacilityType } from '@/features/fasilitas/types';
 import { addDays, parseISODate } from '@/utils/format';
 import type { Reservation } from './types';
 
-export const QUOTA_GROUPS: Array<{ key: string; label: string; types: FacilityType[]; max: number }> = [
+export const QUOTA_GROUPS: { key: string; label: string; types: FacilityType[]; max: number }[] = [
   { key: 'olahraga', label: 'Olahraga', types: ['lapangan'], max: 2 },
   { key: 'taman', label: 'Taman & Gedung', types: ['taman', 'gedung'], max: 2 },
   { key: 'baca', label: 'Ruang baca', types: ['perpustakaan'], max: 2 },

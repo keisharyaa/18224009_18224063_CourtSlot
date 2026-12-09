@@ -23,7 +23,12 @@ export function useResource<T>(fetcher: (signal: AbortSignal) => Promise<T>, dep
   const [refreshing, setRefreshing] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
   const fetcherRef = useRef(fetcher);
-  fetcherRef.current = fetcher;
+  useEffect(() => {
+    fetcherRef.current = fetcher;
+  });
+
+  // Callers supply primitive filter values; this key changes when those values change.
+  const dependencyKey = JSON.stringify(deps);
 
   const run = useCallback(async (silent: boolean) => {
     controllerRef.current?.abort();
@@ -50,10 +55,15 @@ export function useResource<T>(fetcher: (signal: AbortSignal) => Promise<T>, dep
 
   useEffect(() => {
     if (!enabled) return;
-    run(false).catch(() => {});
-    return () => controllerRef.current?.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, ...deps]);
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void run(false);
+    });
+    return () => {
+      active = false;
+      controllerRef.current?.abort();
+    };
+  }, [enabled, dependencyKey, run]);
 
   const reload = useCallback((opts?: { silent?: boolean }) => run(Boolean(opts?.silent)), [run]);
   const setData = useCallback((updater: (prev: T | null) => T | null) => setDataState((p) => updater(p)), []);

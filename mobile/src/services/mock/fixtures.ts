@@ -266,7 +266,7 @@ export const MOCK_EVENT_CATEGORIES: EventCategory[] = [
   { key: 'lingkungan', label: 'Lingkungan' },
 ];
 
-const EVENT_SEEDS: Array<Omit<PublicEvent, 'id' | 'start_at' | 'end_at'> & { day: number; hour: number; dur: number }> = [
+const EVENT_SEEDS: (Omit<PublicEvent, 'id' | 'start_at' | 'end_at'> & { day: number; hour: number; dur: number })[] = [
   { title: 'Senam Pagi Bersama Warga', category: 'olahraga', category_label: 'Olahraga', location_name: 'Taman Cibeunying', address: 'Jl. Cibeunying, Bandung', organizer: 'Komunitas Sehat Bandung', summary: 'Senam aerobik ringan terbuka untuk semua usia.', is_free: true, facility_id: 1, day: 1, hour: 6, dur: 2 },
   { title: 'Dongeng Akhir Pekan', category: 'literasi', category_label: 'Literasi', location_name: 'Perpustakaan Kota', address: 'Jl. Seram, Bandung', organizer: 'Dinas Perpustakaan', summary: 'Sesi dongeng interaktif untuk anak 4–10 tahun.', is_free: true, facility_id: 3, day: 3, hour: 10, dur: 2 },
   { title: 'Pasar Kriya Lokal', category: 'budaya', category_label: 'Budaya', location_name: 'Balai Kota Bandung', address: 'Jl. Wastukencana, Bandung', organizer: 'Forum UMKM Kota', summary: 'Pameran dan bazar kerajinan tangan warga.', is_free: true, facility_id: null, day: 4, hour: 9, dur: 8 },

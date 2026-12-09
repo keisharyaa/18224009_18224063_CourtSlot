@@ -59,12 +59,31 @@ function localTime(value: string): string {
 }
 
 function mapIndicators(items: AerivaIndicator[]) {
-  const value = (types: string[]) => items.find((item) => types.includes(item.type) && item.status === 'available')?.value ?? null;
+   const value = (types: string[]) =>
+    items.find(
+      (item) =>
+        types.includes(item.type) &&
+        item.status === 'available'
+    )?.value ?? null;
+
   return {
-    aqi: value(['aqi', 'air_quality_index']),
-    temperature_c: value(['temperature']),
-    uv_index: value(['uv_index']),
-    rain_probability: value(['precipitation_probability']),
+    aqi: value([
+      'us_aqi',
+      'aqi',
+      'air_quality_index',
+    ]),
+
+    temperature_c: value([
+      'temperature',
+    ]),
+
+    uv_index: value([
+      'uv_index',
+    ]),
+
+    rain_probability: value([
+      'precipitation_probability',
+    ]),
   };
 }
 

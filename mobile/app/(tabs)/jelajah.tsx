@@ -10,7 +10,7 @@ import type { FacilityType } from '@/features/fasilitas/types';
 import { useResource } from '@/hooks/useResource';
 import { colors, layout, spacing } from '@/theme';
 
-const FILTERS: Array<{ key: FacilityType | 'all'; label: string }> = [
+const FILTERS: { key: FacilityType | 'all'; label: string }[] = [
   { key: 'all', label: 'Semua' },
   ...(Object.keys(FACILITY_TYPE_LABEL) as FacilityType[]).map((k) => ({ key: k, label: FACILITY_TYPE_LABEL[k] })),
 ];
@@ -26,15 +26,15 @@ function useDebounced<T>(value: T, ms = 350): T {
 
 export default function JelajahScreen() {
   const params = useLocalSearchParams<{ type?: string }>();
+  const routeType = FILTERS.find((filter) => filter.key === params.type)?.key ?? 'all';
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const [query, setQuery] = useState('');
-  const [type, setType] = useState<FacilityType | 'all'>('all');
+  const [selection, setSelection] = useState({ routeType, type: routeType });
+  if (selection.routeType !== routeType) setSelection({ routeType, type: routeType });
+  const type = selection.routeType === routeType ? selection.type : routeType;
+  const setType = (next: FacilityType | 'all') => setSelection({ routeType, type: next });
   const q = useDebounced(query);
-
-  useEffect(() => {
-    if (params.type && FILTERS.some((f) => f.key === params.type)) setType(params.type as FacilityType);
-  }, [params.type]);
 
   const list = useResource((s) => getFacilities({ q, type }, s), [q, type]);
 

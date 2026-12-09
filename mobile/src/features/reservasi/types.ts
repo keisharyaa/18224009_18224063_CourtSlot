@@ -39,12 +39,12 @@ export interface CancelReservationInput {
 
 export interface MyQuota {
   week_start: string;
-  categories: Array<{
+  categories: {
     category: 'OLAHRAGA' | 'TAMAN_GEDUNG' | 'RUANG_BACA';
     used: number;
     limit: number | null;
     remaining: number | null;
-  }>;
+  }[];
 }
 
 export const ACTIVE_STATUSES: ReservationStatus[] = ['CONFIRMED', 'PENDING_PAYMENT'];

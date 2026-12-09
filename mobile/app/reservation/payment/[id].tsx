@@ -35,6 +35,7 @@ export default function PaymentScreen() {
   const toast = useToast();
   const reduce = useReducedMotion();
   const payment = useResource((s) => getPayment(rid, s), [rid]);
+  const reloadPayment = payment.reload;
   const reservation = useResource((s) => getReservation(rid, s), [rid]);
   const remaining = useCountdown(payment.data?.expires_at, payment.data?.server_time);
 
@@ -42,6 +43,7 @@ export default function PaymentScreen() {
   const [expiredLocal, setExpiredLocal] = useState(false);
   const warned = useRef(false);
   const inFlight = useRef(false);
+  const checkedExpiry = useRef<string | null>(null);
 
   const hold = payment.data;
   const cancelled = hold?.status === 'CANCELLED';
@@ -58,13 +60,12 @@ export default function PaymentScreen() {
 
   // Saat countdown habis, sinkronkan status ke server (server yang memutuskan EXPIRED_UNPAID).
   useEffect(() => {
-    if (hold?.status === 'PENDING_PAYMENT' && remaining <= 0 && !expiredLocal) {
-      setExpiredLocal(true);
+    if (hold?.status === 'PENDING_PAYMENT' && remaining <= 0 && checkedExpiry.current !== hold.id) {
+      checkedExpiry.current = hold.id;
       haptics.error();
-      payment.reload({ silent: true }).catch(() => {});
+      reloadPayment({ silent: true }).catch(() => {});
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remaining, hold?.status]);
+  }, [remaining, hold?.status, hold?.id, reloadPayment]);
 
   // Sudah lunas (mis. dibuka ulang) -> langsung ke detail.
   useEffect(() => {

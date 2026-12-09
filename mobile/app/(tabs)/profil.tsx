@@ -35,7 +35,7 @@ export default function ProfilScreen() {
     router.replace('/(auth)/login');
   };
 
-  const menu: Array<{ label: string; icon: keyof typeof Feather.glyphMap; onPress: () => void }> = [
+  const menu: { label: string; icon: keyof typeof Feather.glyphMap; onPress: () => void }[] = [
     { label: 'Riwayat reservasi', icon: 'clock', onPress: () => router.navigate('/(tabs)/reservasi') },
     { label: 'Notifikasi', icon: 'bell', onPress: () => toast.show({ title: 'Notifikasi', message: 'Pengaturan notifikasi segera hadir.' }) },
     { label: 'Status layanan', icon: 'activity', onPress: () => router.push('/status') },

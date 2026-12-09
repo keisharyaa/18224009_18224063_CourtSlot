@@ -12,7 +12,7 @@ import type { SourceStatus } from '@/services/types';
 import { colors, layout, spacing } from '@/theme';
 import { formatRelative } from '@/utils/format';
 
-const DATE_FILTERS: Array<{ key: DateFilter; label: string }> = [
+const DATE_FILTERS: { key: DateFilter; label: string }[] = [
   { key: 'all', label: 'Semua tanggal' },
   { key: 'today', label: 'Hari ini' },
   { key: 'week', label: '7 hari' },
@@ -37,15 +37,19 @@ export default function EventsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const reqId = useRef(0);
+  const requestController = useRef<AbortController | null>(null);
 
   const load = useCallback(
     async (mode: 'initial' | 'refresh' | 'more', page = 1) => {
       const id = ++reqId.current;
+      requestController.current?.abort();
+      const controller = new AbortController();
+      requestController.current = controller;
       if (mode === 'initial') setState('loading');
       if (mode === 'refresh') setRefreshing(true);
       if (mode === 'more') setLoadingMore(true);
       try {
-        const res = await getEvents({ page, page_size: 6, category, date: dateFilter });
+        const res = await getEvents({ page, page_size: 6, category, date: dateFilter }, controller.signal);
         if (id !== reqId.current) return; // abaikan respons usang setelah filter berubah
         setSourceStatus(res.status);
         setSourceLabel(res.source);
@@ -82,7 +86,15 @@ export default function EventsScreen() {
   );
 
   useEffect(() => {
-    load('initial');
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void load('initial');
+    });
+    return () => {
+      active = false;
+      reqId.current += 1;
+      requestController.current?.abort();
+    };
   }, [load]);
 
   const onEndReached = () => {
