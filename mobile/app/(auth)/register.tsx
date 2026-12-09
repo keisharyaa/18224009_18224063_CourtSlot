@@ -1,72 +1,181 @@
-import { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Link, useRouter } from 'expo-router';
-import { AppButton } from '@/components/AppButton';
-import { AppHeader } from '@/components/AppHeader';
-import { AppInput } from '@/components/AppInput';
-import { getAuthError, useAuth } from '@/features/auth/AuthProvider';
-import { colors } from '@/theme/colors';
-import { spacing } from '@/theme/spacing';
-import { typography } from '@/theme/typography';
+// [DARI FIGMA] 02 · Daftar (validasi) — HiFi v2
+import { Feather } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { useRef, useState } from 'react';
+import { Pressable, StyleSheet, View, type TextInputInstance } from 'react-native';
+import { AppHeader, AppText, Button, Input, ScreenContainer, useToast } from '@/components/common';
+import { useAuth } from '@/features/auth/AuthContext';
+import { hasErrors, validateRegister, type FieldErrors } from '@/features/auth/validation';
+import { toErrorMessage } from '@/services/api';
+import { colors, radius, spacing } from '@/theme';
+import { haptics } from '@/utils/haptics';
+
+type Field = 'name' | 'email' | 'password' | 'confirm' | 'agree';
 
 export default function RegisterScreen() {
-  const router = useRouter();
-  const { register } = useAuth();
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmation, setConfirmation] = useState('');
-  const [submitted, setSubmitted] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
+  const { signUp } = useAuth();
+  const toast = useToast();
+  const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '', agree: false });
+  const [errors, setErrors] = useState<FieldErrors<Field>>({});
+  const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
-  const nameError = submitted && !name.trim() ? 'Nama wajib diisi' : submitted && name.trim().length > 100 ? 'Nama maksimal 100 karakter' : undefined;
-  const normalizedEmail = email.trim();
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
-  const emailError = submitted && !normalizedEmail ? 'Email wajib diisi' : submitted && (!emailValid || normalizedEmail.length < 3 || normalizedEmail.length > 254) ? 'Format email tidak valid' : undefined;
-  const passwordError = submitted && password.length < 8 ? 'Password minimal 8 karakter' : submitted && password.length > 128 ? 'Password maksimal 128 karakter' : undefined;
-  const confirmationError = submitted && confirmation !== password ? 'Password tidak sama' : undefined;
-  const valid = useMemo(() => Boolean(name.trim() && name.trim().length <= 100 && emailValid && normalizedEmail.length <= 254 && password.length >= 8 && password.length <= 128 && password === confirmation), [name, emailValid, normalizedEmail, password, confirmation]);
+  const emailRef = useRef<TextInputInstance>(null);
+  const passRef = useRef<TextInputInstance>(null);
+  const confirmRef = useRef<TextInputInstance>(null);
+
+  const update = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
+    const next = { ...form, [key]: value };
+    setForm(next);
+    const v = validateRegister(next);
+    // Validasi inline hanya untuk field yang sudah disentuh.
+    setErrors((prev) => {
+      const out: FieldErrors<Field> = { ...prev };
+      (Object.keys(v) as Field[]).forEach((f) => {
+        if (touched[f] || f === key) out[f] = v[f];
+      });
+      return out;
+    });
+    setTouched((t) => ({ ...t, [key]: true }));
+  };
+
+  // Tombol Daftar nonaktif sampai form lengkap (Figma: tombol pucat).
+  const canSubmit = !hasErrors(validateRegister(form));
 
   const submit = async () => {
-    setSubmitted(true);
-    setSuccess(false);
-    setError('');
-    if (!valid) return;
-    setLoading(true);
+    if (submitting) return;
+    const v = validateRegister(form);
+    setErrors(v);
+    setTouched({ name: true, email: true, password: true, confirm: true, agree: true });
+    if (hasErrors(v)) {
+      haptics.warning();
+      return;
+    }
+    setSubmitting(true);
+    setServerError(null);
     try {
-      await register({ name: name.trim(), email: normalizedEmail, password });
-      setPassword('');
-      setConfirmation('');
-      setSuccess(true);
-    } catch (requestError) {
-      setError(getAuthError(requestError, 'Pendaftaran gagal. Silakan coba lagi.'));
+      await signUp({ name: form.name, email: form.email, password: form.password });
+      haptics.success();
+      toast.show({ title: 'Akun dibuat', message: `Selamat datang, ${form.name.split(' ')[0]}!`, tone: 'success' });
+      router.replace('/(tabs)');
+    } catch (e) {
+      haptics.error();
+      setServerError(toErrorMessage(e));
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
   return (
-    <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <AppHeader title="Daftar Akun" subtitle="Warga kota" onBack={() => router.replace('/login')} />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <AppInput label="Nama Lengkap" placeholder="Nama sesuai identitas" value={name} onChangeText={setName} onBlur={() => setSubmitted(true)} autoCapitalize="words" textContentType="name" error={nameError} />
-        <AppInput label="Email" placeholder="nama@email.com" value={email} onChangeText={setEmail} onBlur={() => setSubmitted(true)} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} textContentType="emailAddress" error={emailError} />
-        <AppInput label="Password" placeholder="Minimal 8 karakter" value={password} onChangeText={setPassword} onBlur={() => setSubmitted(true)} secureTextEntry textContentType="newPassword" error={passwordError} />
-        <AppInput label="Ulangi Password" placeholder="Masukkan ulang password" value={confirmation} onChangeText={setConfirmation} onBlur={() => setSubmitted(true)} secureTextEntry textContentType="newPassword" error={confirmationError} />
-        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-        {success ? <Text accessibilityRole="status" style={styles.success}>Akun berhasil dibuat. Silakan masuk.</Text> : null}
-        <AppButton label="Daftar" loading={loading} disabled={!valid} onPress={() => { void submit(); }} />
-        <Link href="/login" asChild><AppButton label="Sudah punya akun? Masuk" variant="outline" /></Link>
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <ScreenContainer keyboard header={<AppHeader title="Daftar Akun" subtitle="Warga kota" back mascot="sun" />}>
+      {serverError ? (
+        <View style={styles.banner} accessibilityRole="alert">
+          <Feather name="alert-circle" size={16} color={colors.dangerText} />
+          <AppText variant="smallStrong" color="dangerText" style={styles.flex}>
+            {serverError}
+          </AppText>
+        </View>
+      ) : null}
+      <Input
+        label="Nama Lengkap"
+        placeholder="Nama sesuai identitas"
+        value={form.name}
+        onChangeText={(t) => update('name', t)}
+        error={errors.name}
+        autoComplete="name"
+        textContentType="name"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => emailRef.current?.focus()}
+      />
+      <Input
+        ref={emailRef}
+        label="Email"
+        placeholder="nama@email.com"
+        value={form.email}
+        onChangeText={(t) => update('email', t)}
+        error={errors.email}
+        autoCapitalize="none"
+        keyboardType="email-address"
+        autoComplete="email"
+        textContentType="emailAddress"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passRef.current?.focus()}
+      />
+      <Input
+        ref={passRef}
+        label="Password"
+        placeholder="Minimal 8 karakter"
+        value={form.password}
+        onChangeText={(t) => update('password', t)}
+        error={errors.password}
+        secureToggle
+        autoComplete="new-password"
+        textContentType="newPassword"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => confirmRef.current?.focus()}
+      />
+      <Input
+        ref={confirmRef}
+        label="Ulangi Password"
+        placeholder="Ketik ulang password"
+        value={form.confirm}
+        onChangeText={(t) => update('confirm', t)}
+        error={errors.confirm}
+        secureToggle
+        autoComplete="new-password"
+        returnKeyType="done"
+        onSubmitEditing={submit}
+      />
+      <Pressable
+        onPress={() => {
+          haptics.tap();
+          update('agree', !form.agree);
+        }}
+        style={styles.checkRow}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: form.agree }}
+        accessibilityLabel="Saya setuju data dipakai untuk reservasi"
+      >
+        <View style={[styles.checkbox, form.agree && styles.checkboxOn, errors.agree && touched.agree ? styles.checkboxErr : null]}>
+          {form.agree ? <Feather name="check" size={16} color={colors.onSecondary} /> : null}
+        </View>
+        <AppText variant="small" style={styles.flex}>
+          Saya setuju data dipakai untuk reservasi
+        </AppText>
+      </Pressable>
+      <Button label="Daftar" onPress={submit} loading={submitting} disabled={!canSubmit} />
+      <Button label="Sudah punya akun? Masuk" variant="secondary" onPress={() => router.back()} disabled={submitting} />
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, width: '100%', backgroundColor: colors.cream },
-  content: { flexGrow: 1, width: '100%', alignItems: 'stretch', paddingHorizontal: spacing.screen, paddingTop: spacing.lg, paddingBottom: spacing.xl, gap: spacing.md },
-  error: { ...typography.bodySmall, color: colors.error },
-  success: { ...typography.bodySmall, color: colors.successInk, backgroundColor: colors.successTint, padding: spacing.sm, borderRadius: 12 },
+  flex: { flex: 1 },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+    backgroundColor: colors.dangerBg,
+  },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xs },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    borderWidth: 2,
+    borderColor: colors.secondary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
+  checkboxOn: { backgroundColor: colors.secondary },
+  checkboxErr: { borderColor: colors.dangerBorder },
 });

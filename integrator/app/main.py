@@ -1,7 +1,7 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta,  timezone
 from typing import Any
 from urllib.parse import quote
 
@@ -276,7 +276,11 @@ def create_app(gateway_factory=None):
             selected_event = _annotate_event_locations([selected_event], core["selected"])[0]
 
         return {
-            "window": {"start": start.isoformat(), "end": end.isoformat()},
+            "integration_mode": gateway.settings.integration_mode,
+            "window": {
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+            },
             "sources": {
                 "courtslot": core["status"],
                 "aeriva": environment["status"],
@@ -288,7 +292,268 @@ def create_app(gateway_factory=None):
             "events": {"items": event_items, "selected": selected_event},
         }
 
-    return app
+    @app.get("/api/v1/home", tags=["home"])
+    async def home_summary():
 
+        gateway = app.state.gateway
+
+        city = os.getenv(
+            "PILOT_CITY", "Bandung"
+        ).strip() or "Bandung"
+
+        lat = float(
+            os.getenv("PILOT_LAT", "-6.9175")
+        )
+
+        lon = float(
+            os.getenv("PILOT_LON", "107.6191")
+        )
+
+        now = datetime.now(timezone.utc)
+
+        # AERIVA uses hourly forecast periods.
+        start = now.replace(
+            minute=0,
+            second=0,
+            microsecond=0,
+        )
+
+        end = start + timedelta(hours=2)
+
+        # Home shows upcoming events only.
+        events_end = now + timedelta(days=7)
+
+        environment, events = await asyncio.gather(
+            _aeriva(
+                gateway,
+                lat,
+                lon,
+                start,
+                end,
+                "pilot_city_reference",
+            ),
+            _localloop(
+                gateway,
+                city,
+                city,
+                now,
+                events_end,
+                None,
+            ),
+        )
+
+        return {
+            "integration_mode":
+                gateway.settings.integration_mode,
+
+            "city": city,
+
+            "window": {
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+            },
+
+            "sources": {
+                "aeriva": environment["status"],
+                "localloop": events["status"],
+            },
+
+            "environment":
+                environment["environment"],
+
+            "events":
+                events["events"]["items"],
+        }
+
+
+    @app.get("/api/v1/events", tags=["events"])
+    async def list_events(
+        q: str | None = Query(
+            default=None, max_length=100
+        ),
+
+        category: str | None = Query(
+            default=None, max_length=64
+        ),
+
+        event_format: str | None = Query(
+            default=None,
+            pattern="^(in_person|online)$",
+        ),
+
+        location: str | None = Query(
+            default=None, max_length=100
+        ),
+
+        starts_from: datetime | None = None,
+        starts_before: datetime | None = None,
+    ):
+
+        gateway = app.state.gateway
+
+        for value in (starts_from, starts_before):
+            if value is not None and value.utcoffset() is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Parameter waktu harus berzona.",
+                )
+
+        if (
+            starts_from is not None
+            and starts_before is not None
+            and starts_before <= starts_from
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Rentang waktu event tidak valid.",
+            )
+
+        params = {
+            "q": q,
+            "category": category,
+            "event_format": event_format,
+            "location": location,
+            "starts_from": (
+                starts_from.isoformat()
+                if starts_from else None
+            ),
+            "starts_before": (
+                starts_before.isoformat()
+                if starts_before else None
+            ),
+        }
+
+        params = {
+            key: value
+            for key, value in params.items()
+            if value is not None
+        }
+
+        payload, error = await _capture(
+            gateway,
+            "localloop",
+            "/api/public/events",
+            params,
+        )
+
+        items = []
+
+        if error:
+            source = _status(
+                "unavailable",
+                code=error.code,
+                message=error.message,
+            )
+
+        elif (
+            payload is not None
+            and isinstance(payload.data, dict)
+            and isinstance(
+                payload.data.get("items"), list
+            )
+            and all(
+                isinstance(item, dict)
+                and type(item.get("id")) is int
+                and isinstance(item.get("title"), str)
+                for item in payload.data["items"]
+            )
+        ):
+            items = payload.data["items"]
+
+            source = _status(
+                "available",
+                payloads=[payload],
+            )
+
+        else:
+            source = _status(
+                "unavailable",
+                code="INVALID_UPSTREAM_RESPONSE",
+                message=(
+                    "Respons katalog LocalLoop "
+                    "tidak memenuhi kontrak."
+                ),
+            )
+
+        return {
+            "integration_mode":
+                gateway.settings.integration_mode,
+
+            "source": source,
+
+            "items": items,
+        }
+
+
+    @app.get(
+        "/api/v1/events/{event_id}",
+        tags=["events"],
+    )
+    async def event_detail(event_id: int):
+
+        if event_id < 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Event ID tidak valid.",
+            )
+
+        gateway = app.state.gateway
+
+        payload, error = await _capture(
+            gateway,
+            "localloop",
+            f"/api/public/events/{event_id}",
+        )
+
+        event = None
+
+        if error:
+            if error.code == "NOT_FOUND":
+                raise HTTPException(
+                    status_code=404,
+                    detail="Event tidak ditemukan.",
+                )
+
+            source = _status(
+                "unavailable",
+                code=error.code,
+                message=error.message,
+            )
+
+        elif (
+            payload is not None
+            and isinstance(payload.data, dict)
+            and payload.data.get("id") == event_id
+            and isinstance(
+                payload.data.get("title"), str
+            )
+        ):
+            event = payload.data
+
+            source = _status(
+                "available",
+                payloads=[payload],
+            )
+
+        else:
+            source = _status(
+                "unavailable",
+                code="INVALID_UPSTREAM_RESPONSE",
+                message=(
+                    "Respons detail LocalLoop "
+                    "tidak memenuhi kontrak."
+                ),
+            )
+
+        return {
+            "integration_mode":
+                gateway.settings.integration_mode,
+
+            "source": source,
+
+            "event": event,
+        }
+    
+    return app
 
 app = create_app()

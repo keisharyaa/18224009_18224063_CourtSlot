@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import initialize
+from app.db import connection, initialize
 from app.main import app
 from app.seed import seed
 
@@ -155,6 +155,11 @@ def test_auth_owner_cancel_and_partner_snapshot(api):
     start = future_start()
     date = start[:10]
     assert client.get(f"/api/v1/units/{UNIT}/slots", params={"date": date}).json()["items"][0]["status"] == "available"
+    with connection(path) as db:
+        db.execute(
+            "UPDATE facilities SET updated_at=? WHERE id=?",
+            ("2000-01-01T00:00:00+07:00", FACILITY),
+        )
     before = partner_slot(client, start)
     booked = client.post("/api/v1/reservations", headers=owner, json={"unit_id": UNIT, "start": start})
     assert booked.status_code == 201

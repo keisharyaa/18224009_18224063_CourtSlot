@@ -27,7 +27,7 @@ class Settings:
         return cls(
             courtslot_base_url=(os.getenv("COURTSLOT_PARTNER_BASE_URL", "").strip() or os.getenv("COURTSLOT_BASE_URL", "").strip() or "https://courtslot.stei.fun").rstrip("/"),
             courtslot_api_key=os.getenv("COURTSLOT_PARTNER_API_KEY", os.getenv("COURTSLOT_API_KEY", "")).strip(),
-            aeriva_base_url=(os.getenv("AERIVA_BASE_URL", "").strip() or "https://aeriva.stei.site").rstrip("/"),
+            aeriva_base_url=(os.getenv("AERIVA_BASE_URL", "").strip() or "https://apayapapaya.stei.site").rstrip("/"),
             aeriva_api_key=os.getenv("AERIVA_API_KEY", "").strip(),
             localloop_base_url=(os.getenv("LOCALLOOP_BASE_URL", "").strip() or "https://localloop.stei.fun").rstrip("/"),
             localloop_api_key=os.getenv("LOCALLOOP_API_KEY", "").strip(),

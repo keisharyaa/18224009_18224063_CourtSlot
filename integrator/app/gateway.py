@@ -135,6 +135,21 @@ class PartnerGateway:
                         last_code = upstream_code
                         last_message = nested.get("message") or "Prakiraan tidak mencakup rentang waktu ini."
                         break
+                    
+                # A missing event is different from
+                # an unavailable partner service.
+                if (
+                    source == "localloop"
+                    and path.startswith("/api/public/events/")
+                    and response.status_code == 404
+                ):
+                    self._cache.pop(cache_key, None)
+
+                    raise PartnerUnavailable(
+                        "NOT_FOUND",
+                        "Event LocalLoop tidak ditemukan.",
+                    )
+
                 response.raise_for_status()
                 data = response.json()
                 payload = Payload(data, datetime.now(timezone.utc).isoformat(timespec="seconds"))

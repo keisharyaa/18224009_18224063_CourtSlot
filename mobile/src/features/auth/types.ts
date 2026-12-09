@@ -1,30 +1,24 @@
-export type LoginPayload = {
+export interface SessionUser {
+  id: string | number;
+  name: string;
+  email: string;
+  verified?: boolean;
+}
+
+export interface LoginInput {
   email: string;
   password: string;
-};
+}
 
-export type RegisterPayload = {
+export interface RegisterInput {
   name: string;
   email: string;
   password: string;
-};
+}
 
-export type RegisterResponse = {
-  id: string;
-  name: string;
-  email: string;
-};
-
-export type LoginResponse = {
+export interface AuthResponse {
   access_token: string;
-  token_type: 'bearer';
+  token_type: string;
   expires_in: number;
-};
-
-export type ApiErrorResponse = {
-  error?: {
-    code?: string;
-    message?: string;
-  };
-  detail?: Array<{ msg?: string }> | string;
-};
+  user: SessionUser;
+}
