@@ -87,6 +87,7 @@ import {
 import {
   formatCountdown,
   formatRupiah,
+  formatTimeRange,
   minutesBetween,
 } from '@/utils/format';
 
@@ -123,6 +124,11 @@ vi.mock('react-native', () => ({
 // ============================================================
 
 const start = '2026-12-10T07:00:00+07:00';
+
+it('formats ISO slot times in Jakarta without exposing raw timestamps', () => {
+  expect(formatTimeRange('2026-12-11T12:00:00+07:00', '2026-12-11T13:00:00+07:00'))
+    .toBe('12.00–13.00 WIB');
+});
 const end = '2026-12-10T08:00:00+07:00';
 
 const rawReservation = {

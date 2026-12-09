@@ -61,7 +61,7 @@ Hasil `quick_check` harus `ok`. Simpan salinan backup terpisah dari volume sebel
 
 ## Integrator di luar STB
 
-Pada host terpisah, gunakan `compose.integrator.yaml` dan konfigurasi `integrator/.env.example` sebagai daftar nama variabel. Atur `INTEGRATION_MODE=mock` untuk fixture lokal atau `real` dengan key dari pemilik layanan; URL default mode real mengikuti kontrak (`courtslot.stei.fun`, `aeriva.stei.site`, `localloop.stei.fun`) dan dapat dioverride. `COURTSLOT_PARTNER_BASE_URL`, `COURTSLOT_PARTNER_API_KEY`, `AERIVA_BASE_URL`, `AERIVA_API_KEY`, `LOCALLOOP_BASE_URL`, dan `LOCALLOOP_API_KEY` hanya tersedia di host Integrator. Integrator menerima parameter non-identitas; ia tidak menerima JWT/identitas warga dan tidak memiliki hak booking.
+Pada host terpisah, gunakan `compose.integrator.yaml` dan konfigurasi `integrator/.env.example` sebagai daftar nama variabel. Atur `INTEGRATION_MODE=mock` untuk fixture lokal atau `real` dengan key dari pemilik layanan; URL default mode real mengikuti konfigurasi terbaru (`courtslot.stei.fun`, `apayapapaya.stei.site`, `localloop.stei.fun`) dan dapat dioverride. `COURTSLOT_PARTNER_BASE_URL`, `COURTSLOT_PARTNER_API_KEY`, `AERIVA_BASE_URL`, `AERIVA_API_KEY`, `LOCALLOOP_BASE_URL`, dan `LOCALLOOP_API_KEY` hanya tersedia di host Integrator. Integrator menerima parameter non-identitas; ia tidak menerima JWT/identitas warga dan tidak memiliki hak booking.
 
 Integrasi `real` tidak boleh disebut berhasil sebelum request nyata dilakukan dengan key resmi dan responsnya diverifikasi. Mode mock tidak membutuhkan kredensial partner. Bukti uji/log hanya mencatat nama sumber, status, durasi, dan waktu; jangan log key, token, atau data warga.
 

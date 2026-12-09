@@ -1,12 +1,37 @@
 import asyncio
 import time
+from datetime import datetime
 
 import httpx
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.gateway import PartnerGateway, Payload
-from app.main import create_app
+from app.main import create_app, _localloop
+
+
+def test_real_visit_plan_keeps_events_started_before_reservation_window():
+    window_start = datetime.fromisoformat("2026-12-12T07:00:00+07:00")
+    window_end = datetime.fromisoformat("2026-12-12T08:00:00+07:00")
+
+    def partner(request):
+        assert request.url.params.get("starts_from") is None
+        assert request.url.params.get("starts_before") == window_end.isoformat()
+        return httpx.Response(200, json={"items": [
+            {"id": 16, "title": "Acara beririsan", "starts_at": "2026-12-11T23:00:00Z", "ends_at": "2026-12-12T03:00:00Z", "location": "Lokasi dari LocalLoop"},
+            {"id": 17, "title": "Acara sebelumnya", "starts_at": "2026-12-11T20:00:00Z", "ends_at": "2026-12-11T22:00:00Z", "location": "Lokasi lain"},
+        ]})
+
+    async def check():
+        config = settings()
+        gateway = PartnerGateway(config, transport=httpx.MockTransport(partner))
+        try:
+            result = await _localloop(gateway, None, None, window_start, window_end, None, overlap_only=True)
+            assert [event["id"] for event in result["events"]["items"]] == [16]
+        finally:
+            await gateway.close()
+
+    asyncio.run(check())
 
 
 WINDOW = {

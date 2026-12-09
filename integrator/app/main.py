@@ -87,9 +87,13 @@ async def _courtslot(gateway, facility_id, city, start, end):
     }
 
 
-async def _localloop(gateway, event_location, city, start, end, event_id):
-    requests = [_capture(gateway, "localloop", "/api/public/events",
-                         {"location": event_location or city, "starts_from": start.isoformat(), "starts_before": end.isoformat()})]
+async def _localloop(gateway, event_location, city, start, end, event_id, overlap_only=False):
+    # LocalLoop applies starts_from to the event start, so an event already in
+    # progress would otherwise disappear from a reservation's overlap window.
+    query = {"location": event_location or city, "starts_before": end.isoformat()}
+    if gateway.settings.integration_mode == "mock":
+        query["starts_from"] = start.isoformat()
+    requests = [_capture(gateway, "localloop", "/api/public/events", query)]
     if event_id is not None:
         requests.append(_capture(gateway, "localloop", f"/api/public/events/{event_id}"))
     results = await asyncio.gather(*requests)
@@ -99,6 +103,15 @@ async def _localloop(gateway, event_location, city, start, end, event_id):
     failed = [error for error in (list_error, detail_error) if error]
     if listing and isinstance(listing.data, dict) and isinstance(listing.data.get("items"), list):
         items = listing.data["items"]
+        if gateway.settings.integration_mode == "real" and overlap_only:
+            def overlaps(event):
+                try:
+                    event_start = datetime.fromisoformat(event["starts_at"].replace("Z", "+00:00"))
+                    event_end = datetime.fromisoformat(event["ends_at"].replace("Z", "+00:00"))
+                    return event_start.tzinfo is not None and event_end.tzinfo is not None and event_start < end and event_end > start
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    return False
+            items = [event for event in items if isinstance(event, dict) and overlaps(event)]
         payloads.append(listing)
     else:
         items = []
@@ -180,19 +193,10 @@ async def _aeriva(gateway, lat, lon, start, end, location_source):
 
 
 def _annotate_event_locations(events, facility):
-    if not isinstance(facility, dict) or not facility.get("name"):
-        return events
-    import re
-    normalized_name = re.sub(r"[^a-z0-9]", "", facility["name"].casefold())
     output = []
     for event in events:
         item = dict(event)
-        location = item.get("location")
-        normalized_location = re.sub(r"[^a-z0-9]", "", location.casefold()) if isinstance(location, str) else ""
-        if normalized_name and normalized_name in normalized_location:
-            item["facility_match"] = {"facility_id": facility["id"], "label": "lokasi tertulis menyebut fasilitas ini"}
-        else:
-            item["location_context"] = "Kegiatan di kota ini pada tanggal tersebut"
+        item["location_context"] = "Kegiatan di kota ini pada tanggal tersebut"
         output.append(item)
     return output
 
@@ -250,7 +254,7 @@ def create_app(gateway_factory=None):
         gateway = app.state.gateway
         core, events = await asyncio.gather(
             _courtslot(gateway, facility_id, city, start, end),
-            _localloop(gateway, event_location, city, start, end, event_id),
+            _localloop(gateway, event_location, city, start, end, event_id, overlap_only=True),
         )
         location_source = "user_confirmed"
         environment_location = (lat, lon) if lat is not None and lon is not None else None

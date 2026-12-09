@@ -49,12 +49,18 @@ export function formatEventDate(iso: string): string {
 
 /** "13:00" -> "13.00" (format Indonesia di Figma). */
 export function formatTime(hhmm: string): string {
+  if (hhmm.includes('T')) {
+    const date = new Date(hhmm);
+    if (!Number.isNaN(date.getTime())) {
+      return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date).replace(':', '.');
+    }
+  }
   return hhmm.replace(':', '.');
 }
 
 /** "13.00–15.00" */
 export function formatTimeRange(start: string, end: string): string {
-  return `${formatTime(start)}–${formatTime(end)}`;
+  return `${formatTime(start)}–${formatTime(end)}${start.includes('T') && end.includes('T') ? ' WIB' : ''}`;
 }
 
 export function formatRupiah(amount: number): string {

@@ -95,6 +95,7 @@ export default function VisitPlanScreen() {
           <AppText variant="title">Acara LocalLoop</AppText>
           <AppText variant="caption" color="textMuted">{formatTimeRange(p.start_time, p.end_time)}</AppText>
         </View>
+        <AppText variant="caption" color="textSecondary">Lokasi tiap acara berasal dari LocalLoop. Acara pada waktu yang sama belum tentu berlangsung di fasilitas reservasi ini.</AppText>
         {events.status === 'available' && events.data ? (
           events.data.length ? events.data.map((event) => (
             <EventListItem
