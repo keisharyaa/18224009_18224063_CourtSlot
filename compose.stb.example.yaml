@@ -1,0 +1,5 @@
+# Copy to compose.stb.local.yaml on STB; set COURTSLOT_GATEWAY_PORT=80 in STB .env.
+services:
+  gateway:
+    volumes:
+      - ./deploy/nginx/courtslot.stb.conf:/etc/nginx/conf.d/default.conf:ro
