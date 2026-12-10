@@ -1,0 +1,15 @@
+{
+  "build": {
+    "release-apk": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://courtslot.stei.fun",
+        "EXPO_PUBLIC_INTEGRATOR_URL": "https://courtslot.stei.fun/api/integrator",
+        "EXPO_PUBLIC_USE_MOCK": "false"
+      }
+    }
+  }
+}

@@ -27,3 +27,7 @@ dist/
 *.sqlite3-shm
 coverage/
 .DS_Store
+
+# STB host-specific gateway routing
+compose.stb.local.yaml
+deploy/nginx/courtslot.stb.conf

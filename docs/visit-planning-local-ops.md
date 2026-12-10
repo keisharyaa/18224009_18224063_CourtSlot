@@ -1,5 +1,7 @@
 # Rencana Kunjungan, kapasitas, dan operasi lokal
 
+> Operasi release 10 Desember 2026: pemilik telah melaporkan Core STB, Integrator real di laptop, HTTPS, serta APK/HP/emulator berhasil. Jalur publik dan ketergantungan Tailscale didokumentasikan di `docs/deployment-stb.md`. Bagian di bawah menjelaskan perilaku API dan operasi lokal; contoh localhost bukan URL APK release.
+
 ## Status implementasi
 
 Implementasi lokal saat ini berisi:
@@ -98,7 +100,7 @@ Invoke-RestMethod http://127.0.0.1:8000/api/health
 Invoke-RestMethod http://127.0.0.1:8100/api/health
 ```
 
-Untuk menjalankan mobile, set `EXPO_PUBLIC_API_BASE_URL` ke Core dan `EXPO_PUBLIC_INTEGRATOR_BASE_URL` ke Integrator. Android emulator standar dapat memakai `http://10.0.2.2:8100`; web/iOS simulator lokal memakai `http://127.0.0.1:8100`. Compose sengaja hanya bind ke loopback; perangkat fisik perlu jalur LAN lokal yang disetujui (misalnya menjalankan service host dengan aturan firewall lokal atau binding LAN sementara), dan jangan membuka port ke internet. URL tersebut bukan rahasia. CORS origin web dapat diatur melalui `INTEGRATOR_CORS_ORIGINS`.
+Untuk menjalankan mobile, set `EXPO_PUBLIC_API_URL` ke Core dan `EXPO_PUBLIC_INTEGRATOR_URL` ke Integrator. Android emulator standar dapat memakai `http://10.0.2.2:8100`; web/iOS simulator lokal memakai `http://127.0.0.1:8100`. Compose sengaja hanya bind ke loopback; perangkat fisik perlu jalur LAN lokal yang disetujui (misalnya menjalankan service host dengan aturan firewall lokal atau binding LAN sementara), dan jangan membuka port ke internet. URL tersebut bukan rahasia. CORS origin web dapat diatur melalui `INTEGRATOR_CORS_ORIGINS`.
 
 Tes mock Integrator (tidak memanggil jaringan/API mitra): dari `integrator/`, gunakan interpreter dengan dependencies backend-dev atau environment Python yang memiliki requirements Integrator dan pytest:
 
@@ -126,11 +128,11 @@ docker compose up --build -d core-service gateway tunnel
 docker compose ps
 ```
 
-Rollback aplikasi: hentikan deployment baru dan jalankan image/kode versi sebelumnya. Binary v2 tidak dapat membuka schema v3; bila rollback membutuhkan binary lama, pulihkan backup sebelum migrasi ke volume terpisah/DB aktif setelah service berhenti, verifikasi backup, lalu mulai binary lama. Jangan menghapus volume sebagai langkah rollback.
+Rollback aplikasi: image schema v4 tidak dapat membuka database schema v5. Jika perlu kembali ke binary lama, hentikan penulisan, pulihkan backup pra-migrasi yang telah diverifikasi, lalu mulai image lama. Transaksi setelah backup akan hilang; jangan menghapus volume sebagai langkah rollback.
 
 ## Checklist sebelum deployment eksternal
 
-Belum ada deployment STB atau HTTPS yang dilakukan/terverifikasi pada sesi ini. Integrator dirancang untuk proses terpisah dan tidak harus ditempatkan di STB; Compose lokal hanya untuk pengujian bersama.
+Deployment STB dan HTTPS telah dilaporkan berhasil oleh pemilik; Integrator tetap berjalan di laptop terpisah. Contoh Compose lokal di atas bukan konfigurasi gateway STB aktual.
 
 Sebelum mendaftarkan atau membuka layanan, operator masih perlu:
 
@@ -140,4 +142,4 @@ Sebelum mendaftarkan atau membuka layanan, operator masih perlu:
 4. Menguji expiry/revocation key, timeout/429/5xx aktual, backup/restore, migrasi dan rollback terhadap salinan database; dokumentasikan bukti waktu dan hasil tanpa mencatat rahasia.
 5. Memastikan mobile menggunakan URL HTTPS Integrator/Core yang benar dan tidak menyertakan key partner atau signing secret pada bundle.
 
-DNS, tunnel, gateway, STB, URL Registry, koneksi partner, dan kredensial eksternal tidak diubah atau diverifikasi di sini.
+Status gateway, tunnel, STB, dan koneksi partner terbaru mengikuti laporan pemilik dan runbook deployment; entri API Registry masih perlu bukti. Tidak ada layanan yang diubah oleh dokumentasi ini.
